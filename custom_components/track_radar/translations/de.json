@@ -1,0 +1,89 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Profil verbinden",
+        "description": "Lege unter soundcloud.com/you/apps eine App an (setzt Artist Pro voraus) und trage ihre Zugangsdaten ein. Sie werden nur in Home Assistant gespeichert.",
+        "data": {
+          "client_id": "Client-ID",
+          "client_secret": "Client-Secret",
+          "profile_url": "Profil-URL"
+        },
+        "data_description": {
+          "client_id": "Steht auf der Seite deiner App.",
+          "client_secret": "Steht auf der Seite deiner App. Behandle es wie ein Passwort.",
+          "profile_url": "Adresse deines öffentlichen Profils, zum Beispiel https://soundcloud.com/dein-profil"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Zugangsdaten erneuern",
+        "description": "SoundCloud hat die gespeicherten Zugangsdaten abgelehnt. Bitte gib sie erneut ein.",
+        "data": { "client_id": "Client-ID", "client_secret": "Client-Secret" },
+        "data_description": {
+          "client_id": "Steht auf der Seite deiner App.",
+          "client_secret": "Steht auf der Seite deiner App. Behandle es wie ein Passwort."
+        }
+      },
+      "reconfigure": {
+        "title": "Zugangsdaten ändern",
+        "description": "Gib die neuen Zugangsdaten deiner App ein. Sensoren und Verlauf bleiben erhalten.",
+        "data": { "client_id": "Client-ID", "client_secret": "Client-Secret" },
+        "data_description": {
+          "client_id": "Steht auf der Seite deiner App.",
+          "client_secret": "Steht auf der Seite deiner App. Behandle es wie ein Passwort."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "SoundCloud hat Client-ID oder Client-Secret abgelehnt.",
+      "cannot_connect": "SoundCloud ist nicht erreichbar. Bitte versuche es später erneut.",
+      "rate_limited": "Das Anfragelimit von SoundCloud ist erreicht. Bitte versuche es später erneut.",
+      "invalid_url": "Das ist keine Profiladresse. Beispiel: https://soundcloud.com/dein-profil",
+      "profile_not_found": "Es wurde kein Profil gefunden."
+    },
+    "abort": {
+      "already_configured": "Dieses Profil ist bereits eingerichtet.",
+      "reauth_successful": "Die Zugangsdaten wurden erneuert.",
+      "reconfigure_successful": "Die Zugangsdaten wurden geändert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "data": {
+          "update_hours": "Abrufintervall",
+          "max_track_minutes": "Maximale Tracklänge",
+          "excluded_words": "Uploads mit diesen Wörtern im Titel ignorieren"
+        },
+        "data_description": {
+          "update_hours": "Wie oft die Zahlen abgerufen werden.",
+          "max_track_minutes": "Längere Uploads gelten als DJ-Set und werden ignoriert.",
+          "excluded_words": "Es zählen nur ganze Wörter: „set“ trifft „DJ-Set“, aber nicht „Reset“."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "followers": { "name": "Follower", "unit_of_measurement": "Follower" },
+      "tracks": {
+        "name": "Tracks",
+        "unit_of_measurement": "Tracks",
+        "state_attributes": { "excluded_uploads": { "name": "Ignorierte Uploads" } }
+      },
+      "total_plays": { "name": "Plays gesamt", "unit_of_measurement": "Plays" },
+      "plays": { "name": "Plays", "unit_of_measurement": "Plays" },
+      "like_rate": { "name": "Like-Quote" },
+      "likes": { "name": "Likes", "unit_of_measurement": "Likes" },
+      "reposts": { "name": "Reposts", "unit_of_measurement": "Reposts" },
+      "comments": { "name": "Kommentare", "unit_of_measurement": "Kommentare" },
+      "downloads": { "name": "Downloads", "unit_of_measurement": "Downloads" }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": { "message": "SoundCloud hat die Zugangsdaten abgelehnt." },
+    "rate_limited": { "message": "Das Anfragelimit von SoundCloud ist erreicht." },
+    "update_failed": { "message": "Die Zahlen konnten nicht abgerufen werden: {error}" }
+  }
+}

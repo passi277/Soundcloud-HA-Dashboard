@@ -1,0 +1,107 @@
+"""Data models built from API responses."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from .exceptions import ApiError
+from .tags import parse_tag_list
+
+
+def _count(value: Any) -> int | None:
+    """Return a counter, or None when it is missing or not a valid number."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _required(data: dict[str, Any], key: str) -> str:
+    if (value := _text(data.get(key))) is None:
+        raise ApiError(f"Response is missing the field '{key}'")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class Profile:
+    """The user's own profile."""
+
+    urn: str
+    username: str
+    permalink_url: str | None
+    followers: int | None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> Profile:
+        """Build a profile from a user object."""
+        return cls(
+            urn=_required(data, "urn"),
+            username=_required(data, "username"),
+            permalink_url=_text(data.get("permalink_url")),
+            followers=_count(data.get("followers_count")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Track:
+    """A track with its counters. An unknown counter is None, never 0."""
+
+    urn: str
+    title: str
+    permalink_url: str | None
+    created_at: str | None
+    duration_ms: int | None
+    bpm: float | None
+    genre: str | None
+    tags: tuple[str, ...]
+    plays: int | None
+    likes: int | None
+    reposts: int | None
+    comments: int | None
+    downloads: int | None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> Track:
+        """Build a track from a track object."""
+        # In quiet mode the uploader hides the numbers. Whatever the API sends
+        # then is not a real count, so treat it as unknown.
+        stats = data.get("reveal_stats") is not False
+        comments = data.get("reveal_comments") is not False
+        bpm = data.get("bpm")
+        valid_bpm = (
+            isinstance(bpm, int | float) and not isinstance(bpm, bool) and bpm > 0
+        )
+        return cls(
+            urn=_required(data, "urn"),
+            title=_required(data, "title"),
+            permalink_url=_text(data.get("permalink_url")),
+            created_at=_text(data.get("created_at")),
+            duration_ms=_count(data.get("duration")),
+            bpm=float(bpm) if valid_bpm else None,
+            genre=_text(data.get("genre")),
+            tags=parse_tag_list(_text(data.get("tag_list"))),
+            plays=_count(data.get("playback_count")) if stats else None,
+            likes=_count(data.get("favoritings_count")) if stats else None,
+            reposts=_count(data.get("reposts_count")) if stats else None,
+            comments=_count(data.get("comment_count")) if comments else None,
+            downloads=_count(data.get("download_count")) if stats else None,
+        )
+
+    @property
+    def like_rate(self) -> float | None:
+        """Return likes per 100 plays."""
+        if self.likes is None or not self.plays:
+            return None
+        return self.likes / self.plays * 100
+
+
+@dataclass(frozen=True, slots=True)
+class TrackPage:
+    """All tracks that were read, and whether that was the whole list."""
+
+    tracks: tuple[Track, ...]
+    complete: bool

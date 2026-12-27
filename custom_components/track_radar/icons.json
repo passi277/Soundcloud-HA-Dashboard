@@ -1,0 +1,15 @@
+{
+  "entity": {
+    "sensor": {
+      "followers": { "default": "mdi:account-group" },
+      "tracks": { "default": "mdi:music-box-multiple" },
+      "total_plays": { "default": "mdi:play-circle" },
+      "plays": { "default": "mdi:play" },
+      "like_rate": { "default": "mdi:heart-pulse" },
+      "likes": { "default": "mdi:heart" },
+      "reposts": { "default": "mdi:repeat" },
+      "comments": { "default": "mdi:comment-text" },
+      "downloads": { "default": "mdi:download" }
+    }
+  }
+}

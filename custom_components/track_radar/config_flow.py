@@ -1,0 +1,261 @@
+"""Config flow for Track Radar."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import probatio
+from yarl import URL
+
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+
+from .api import (
+    ApiError,
+    AuthError,
+    NotFoundError,
+    Profile,
+    RadarClient,
+    RateLimitedError,
+    TokenManager,
+)
+from .const import (
+    CONF_CLIENT_ID,
+    CONF_CLIENT_SECRET,
+    CONF_EXCLUDED_WORDS,
+    CONF_MAX_TRACK_MINUTES,
+    CONF_PROFILE_URL,
+    CONF_UPDATE_HOURS,
+    CONF_USER_URN,
+    DEFAULT_EXCLUDED_WORDS,
+    DEFAULT_MAX_TRACK_MINUTES,
+    DEFAULT_UPDATE_HOURS,
+    DOMAIN,
+)
+
+_PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+CREDENTIALS = {
+    probatio.Required(CONF_CLIENT_ID): TextSelector(),
+    probatio.Required(CONF_CLIENT_SECRET): _PASSWORD,
+}
+CREDENTIALS_SCHEMA = probatio.Schema(CREDENTIALS)
+USER_SCHEMA = probatio.Schema(
+    {
+        **CREDENTIALS,
+        probatio.Required(CONF_PROFILE_URL): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.URL)
+        ),
+    }
+)
+
+
+def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=minimum,
+            max=maximum,
+            step=1,
+            unit_of_measurement=unit,
+            mode=NumberSelectorMode.BOX,
+        )
+    )
+
+
+OPTIONS_SCHEMA = probatio.Schema(
+    {
+        probatio.Required(CONF_UPDATE_HOURS): _number(1, 24, "h"),
+        probatio.Required(CONF_MAX_TRACK_MINUTES): _number(1, 600, "min"),
+        probatio.Optional(CONF_EXCLUDED_WORDS, default=[]): TextSelector(
+            TextSelectorConfig(multiple=True)
+        ),
+    }
+)
+
+
+def normalize_profile_url(value: str) -> str | None:
+    """Return the clean profile URL, or None when it cannot be one."""
+    value = value.strip()
+    try:
+        url = URL(value if "://" in value else f"https://{value}")
+    except ValueError:
+        return None
+    parts = [part for part in url.path.split("/") if part]
+    if (
+        url.scheme not in ("http", "https")
+        or url.host not in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com")
+        or len(parts) != 1
+    ):
+        return None
+    return f"https://soundcloud.com/{parts[0]}"
+
+
+async def _async_fetch_profile(
+    hass: HomeAssistant,
+    user_input: Mapping[str, Any],
+    *,
+    profile_url: str | None = None,
+    user_urn: str = "",
+) -> tuple[Profile | None, dict[str, str]]:
+    """Check the credentials by fetching the profile."""
+    session = async_get_clientsession(hass)
+    client = RadarClient(
+        session,
+        TokenManager(
+            session,
+            user_input[CONF_CLIENT_ID].strip(),
+            user_input[CONF_CLIENT_SECRET].strip(),
+        ),
+    )
+    try:
+        if profile_url:
+            return await client.async_resolve_profile(profile_url), {}
+        return await client.async_get_profile(user_urn), {}
+    except AuthError:
+        return None, {"base": "invalid_auth"}
+    except RateLimitedError:
+        return None, {"base": "rate_limited"}
+    except NotFoundError:
+        return None, {CONF_PROFILE_URL if profile_url else "base": "profile_not_found"}
+    except ApiError:
+        return None, {"base": "cannot_connect"}
+
+
+class TrackRadarConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle setup, reauthentication and new credentials."""
+
+    VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> TrackRadarOptionsFlow:
+        """Return the options flow."""
+        return TrackRadarOptionsFlow()
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the credentials and the profile."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            url = normalize_profile_url(user_input[CONF_PROFILE_URL])
+            if url is None:
+                errors[CONF_PROFILE_URL] = "invalid_url"
+            else:
+                profile, errors = await _async_fetch_profile(
+                    self.hass, user_input, profile_url=url
+                )
+                if profile:
+                    await self.async_set_unique_id(profile.urn)
+                    self._abort_if_unique_id_configured()
+                    return self.async_create_entry(
+                        title=profile.username,
+                        data={
+                            CONF_CLIENT_ID: user_input[CONF_CLIENT_ID].strip(),
+                            CONF_CLIENT_SECRET: user_input[CONF_CLIENT_SECRET].strip(),
+                            CONF_USER_URN: profile.urn,
+                        },
+                    )
+        # Never send the secret back to the browser.
+        suggested = {
+            key: value
+            for key, value in (user_input or {}).items()
+            if key != CONF_CLIENT_SECRET
+        }
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(USER_SCHEMA, suggested),
+            errors=errors,
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start reauthentication."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for new credentials after they were rejected."""
+        return await self._async_step_credentials(
+            "reauth_confirm", self._get_reauth_entry(), user_input
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Let the user change the credentials at any time."""
+        return await self._async_step_credentials(
+            "reconfigure", self._get_reconfigure_entry(), user_input
+        )
+
+    async def _async_step_credentials(
+        self, step_id: str, entry: ConfigEntry, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            profile, errors = await _async_fetch_profile(
+                self.hass, user_input, user_urn=entry.data[CONF_USER_URN]
+            )
+            if profile:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        key: user_input[key].strip()
+                        for key in (CONF_CLIENT_ID, CONF_CLIENT_SECRET)
+                    },
+                )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(
+                CREDENTIALS_SCHEMA,
+                {CONF_CLIENT_ID: (user_input or entry.data)[CONF_CLIENT_ID]},
+            ),
+            errors=errors,
+        )
+
+
+class TrackRadarOptionsFlow(OptionsFlowWithReload):
+    """Change the settings. Saving reloads the integration."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the settings."""
+        if user_input is not None:
+            words = (w.strip() for w in user_input.get(CONF_EXCLUDED_WORDS, []))
+            return self.async_create_entry(
+                data={
+                    CONF_UPDATE_HOURS: int(user_input[CONF_UPDATE_HOURS]),
+                    CONF_MAX_TRACK_MINUTES: int(user_input[CONF_MAX_TRACK_MINUTES]),
+                    CONF_EXCLUDED_WORDS: list(dict.fromkeys(w for w in words if w)),
+                }
+            )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                OPTIONS_SCHEMA,
+                {
+                    CONF_UPDATE_HOURS: DEFAULT_UPDATE_HOURS,
+                    CONF_MAX_TRACK_MINUTES: DEFAULT_MAX_TRACK_MINUTES,
+                    CONF_EXCLUDED_WORDS: list(DEFAULT_EXCLUDED_WORDS),
+                    **self.config_entry.options,
+                },
+            ),
+        )

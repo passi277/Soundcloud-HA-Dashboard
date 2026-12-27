@@ -1,0 +1,7 @@
+pytest-homeassistant-custom-component==0.13.375
+ruff==0.17.8
+# The test package does not pin these. Versions from Home Assistant 2026.10.4.
+bleak==3.0.2
+bluetooth-auto-recovery==1.6.4
+dbus-fast==5.0.22
+habluetooth==7.1.2

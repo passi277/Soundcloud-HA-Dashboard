@@ -1,0 +1,89 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect your profile",
+        "description": "Create an app under soundcloud.com/you/apps (requires Artist Pro) and enter its credentials. They are stored only in Home Assistant.",
+        "data": {
+          "client_id": "Client ID",
+          "client_secret": "Client secret",
+          "profile_url": "Profile URL"
+        },
+        "data_description": {
+          "client_id": "Shown on the page of your app.",
+          "client_secret": "Shown on the page of your app. Treat it like a password.",
+          "profile_url": "Address of your public profile, for example https://soundcloud.com/your-profile"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Renew credentials",
+        "description": "SoundCloud rejected the stored credentials. Please enter them again.",
+        "data": { "client_id": "Client ID", "client_secret": "Client secret" },
+        "data_description": {
+          "client_id": "Shown on the page of your app.",
+          "client_secret": "Shown on the page of your app. Treat it like a password."
+        }
+      },
+      "reconfigure": {
+        "title": "Change credentials",
+        "description": "Enter the new credentials of your app. Your sensors and their history are kept.",
+        "data": { "client_id": "Client ID", "client_secret": "Client secret" },
+        "data_description": {
+          "client_id": "Shown on the page of your app.",
+          "client_secret": "Shown on the page of your app. Treat it like a password."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "SoundCloud rejected the client ID or client secret.",
+      "cannot_connect": "SoundCloud could not be reached. Please try again later.",
+      "rate_limited": "SoundCloud's request limit was reached. Please try again later.",
+      "invalid_url": "This is not a profile address. Example: https://soundcloud.com/your-profile",
+      "profile_not_found": "No profile was found."
+    },
+    "abort": {
+      "already_configured": "This profile is already set up.",
+      "reauth_successful": "The credentials were renewed.",
+      "reconfigure_successful": "The credentials were changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "update_hours": "Update interval",
+          "max_track_minutes": "Maximum track length",
+          "excluded_words": "Ignore uploads with these words in the title"
+        },
+        "data_description": {
+          "update_hours": "How often the numbers are fetched.",
+          "max_track_minutes": "Longer uploads count as DJ sets and are ignored.",
+          "excluded_words": "Only whole words match: \"set\" matches \"DJ-Set\" but not \"Reset\"."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "followers": { "name": "Followers", "unit_of_measurement": "followers" },
+      "tracks": {
+        "name": "Tracks",
+        "unit_of_measurement": "tracks",
+        "state_attributes": { "excluded_uploads": { "name": "Ignored uploads" } }
+      },
+      "total_plays": { "name": "Total plays", "unit_of_measurement": "plays" },
+      "plays": { "name": "Plays", "unit_of_measurement": "plays" },
+      "like_rate": { "name": "Like rate" },
+      "likes": { "name": "Likes", "unit_of_measurement": "likes" },
+      "reposts": { "name": "Reposts", "unit_of_measurement": "reposts" },
+      "comments": { "name": "Comments", "unit_of_measurement": "comments" },
+      "downloads": { "name": "Downloads", "unit_of_measurement": "downloads" }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": { "message": "SoundCloud rejected the credentials." },
+    "rate_limited": { "message": "SoundCloud's request limit was reached." },
+    "update_failed": { "message": "The numbers could not be fetched: {error}" }
+  }
+}

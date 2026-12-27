@@ -1,0 +1,21 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "C4", "D", "E", "F", "G", "I", "PT", "RUF", "S", "SIM", "UP", "W"]
+ignore = ["D203", "D213", "D105", "RUF001"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "D"]
+# False positives: a URL and the name of a form field.
+"custom_components/track_radar/api/auth.py" = ["S105"]
+"custom_components/track_radar/const.py" = ["S105"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "homeassistant", "tests"]

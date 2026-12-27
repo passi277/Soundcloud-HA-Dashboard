@@ -1,0 +1,12 @@
+{
+  "domain": "track_radar",
+  "name": "Track Radar",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://developers.soundcloud.com/docs/api/guide",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "loggers": ["custom_components.track_radar"],
+  "requirements": [],
+  "version": "0.1.0"
+}

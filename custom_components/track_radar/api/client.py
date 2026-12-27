@@ -1,0 +1,214 @@
+"""Read-only client for the public API."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+import time
+from typing import Any
+
+import aiohttp
+from yarl import URL
+
+from .auth import TIMEOUT, TokenManager, parse_seconds
+from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
+from .models import Profile, Track, TrackPage
+
+BASE_URL = URL("https://api.soundcloud.com")
+PAGE_SIZE = 200
+MAX_PAGES = 50
+MAX_REDIRECTS = 3
+MAX_ATTEMPTS = 4
+
+# The general limit is about 100 requests per minute, and rejected requests
+# may count too. One request per second leaves room.
+MIN_INTERVAL = 1.0
+# Wait for short limits inline, hand longer ones to the caller.
+MAX_INLINE_WAIT = 65.0
+
+
+def is_api_url(url: URL) -> bool:
+    """Return whether the token may be sent to this URL."""
+    return (
+        url.scheme == "https"
+        and url.host == BASE_URL.host
+        and url.port == 443
+        and url.user is None
+        and url.password is None
+    )
+
+
+class RadarClient:
+    """Fetch public data. Contains no writing calls on purpose."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        tokens: TokenManager,
+        *,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        """Initialize the client."""
+        self._session = session
+        self._tokens = tokens
+        self._sleep = sleep
+        self._throttle = asyncio.Lock()
+        self._next_request = 0.0
+
+    async def async_resolve_profile(self, profile_url: str) -> Profile:
+        """Find the profile behind a public profile URL."""
+        data = await self._async_get(
+            BASE_URL.with_path("/resolve").with_query(url=profile_url)
+        )
+        if data.get("kind") != "user":
+            raise NotFoundError("The URL does not belong to a profile")
+        return Profile.from_api(data)
+
+    async def async_get_profile(self, user_urn: str) -> Profile:
+        """Fetch a profile."""
+        return Profile.from_api(await self._async_get(BASE_URL / "users" / user_urn))
+
+    async def async_track_exists(self, track_urn: str) -> bool:
+        """Return whether a track is still public."""
+        try:
+            await self._async_get(BASE_URL / "tracks" / track_urn)
+        except NotFoundError:
+            return False
+        return True
+
+    async def async_get_tracks(self, user_urn: str) -> TrackPage:
+        """Fetch all public tracks of a profile."""
+        items, complete = await self._async_get_all(
+            (BASE_URL / "users" / user_urn / "tracks").with_query(
+                # Blocked tracks are left out by default.
+                access="playable,preview,blocked",
+                limit=str(PAGE_SIZE),
+                linked_partitioning="true",
+            )
+        )
+        tracks: dict[str, Track] = {}
+        for item in items:
+            try:
+                track = Track.from_api(item)
+            except ApiError:
+                complete = False
+                continue
+            tracks[track.urn] = track
+        return TrackPage(tuple(tracks.values()), complete)
+
+    async def _async_get_all(self, url: URL) -> tuple[list[dict[str, Any]], bool]:
+        """Follow the pages of a list.
+
+        The second value is False when the list may have gaps, so that callers
+        never mistake a missing entry for a deleted one.
+        """
+        items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for _ in range(MAX_PAGES):
+            seen.add(str(url))
+            data = await self._async_get(url)
+            collection = data.get("collection")
+            if not isinstance(collection, list):
+                raise ApiError("Response contains no list")
+            items.extend(item for item in collection if isinstance(item, dict))
+            next_href = data.get("next_href")
+            # Some lists offer another page even after the last entry.
+            if not next_href or not collection:
+                return items, True
+            try:
+                url = URL(next_href, encoded=True)
+            except TypeError, ValueError:
+                return items, False
+            if not is_api_url(url) or str(url) in seen:
+                return items, False
+        return items, False
+
+    async def _async_get(self, url: URL) -> dict[str, Any]:
+        """Fetch a JSON object, following redirects inside the API only."""
+        for _ in range(MAX_REDIRECTS + 1):
+            result = await self._async_request(url)
+            if isinstance(result, dict):
+                return result
+            url = result
+        raise ApiError("Too many redirects")
+
+    async def _async_request(self, url: URL) -> dict[str, Any] | URL:
+        """Send one request with retries. Return the data or a redirect target."""
+        if not is_api_url(url):
+            raise ApiError("Refused to send the token to another host")
+
+        rejected: str | None = None
+        problem = "API could not be reached"
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            token = await self._tokens.async_get_token(rejected)
+            await self._async_wait_for_slot()
+            # "from None" keeps request headers out of tracebacks.
+            try:
+                async with self._session.get(
+                    url,
+                    headers={
+                        "Accept": "application/json; charset=utf-8",
+                        "Authorization": f"OAuth {token}",
+                    },
+                    timeout=TIMEOUT,
+                    allow_redirects=False,
+                ) as response:
+                    status = response.status
+                    headers = response.headers
+                    data: Any = None
+                    if status == 200:
+                        try:
+                            data = await response.json(content_type=None)
+                        except ValueError:
+                            raise ApiError("API sent invalid JSON") from None
+            except aiohttp.ClientError, TimeoutError:
+                if attempt < MAX_ATTEMPTS:
+                    await self._sleep(2**attempt)
+                continue
+
+            if status == 200:
+                if not isinstance(data, dict):
+                    raise ApiError("API sent an unexpected response")
+                return data
+            if status in (301, 302, 303, 307, 308):
+                try:
+                    return url.join(URL(headers["Location"], encoded=True))
+                except KeyError, ValueError:
+                    raise ApiError("API sent an invalid redirect") from None
+            if status == 401:
+                if rejected is not None:
+                    raise AuthError("API rejected a new token")
+                rejected = token
+                continue
+            if status == 404:
+                raise NotFoundError("Not found")
+            if status == 429:
+                wait = _limit_wait(headers)
+                if wait > MAX_INLINE_WAIT or attempt == MAX_ATTEMPTS:
+                    raise RateLimitedError("API rate limit reached", wait)
+                await self._sleep(wait)
+                continue
+            problem = f"API answered with status {status}"
+            if status < 500:
+                raise ApiError(problem)
+            if attempt < MAX_ATTEMPTS:
+                wait = parse_seconds(headers.get("Retry-After")) or 2**attempt
+                await self._sleep(min(wait, MAX_INLINE_WAIT))
+        raise ApiError(problem)
+
+    async def _async_wait_for_slot(self) -> None:
+        """Space out requests."""
+        async with self._throttle:
+            delay = self._next_request - time.monotonic()
+            if delay > 0:
+                await self._sleep(delay)
+            self._next_request = time.monotonic() + MIN_INTERVAL
+
+
+def _limit_wait(headers: Any) -> float:
+    """Return how long a 429 response asks to wait."""
+    if (seconds := parse_seconds(headers.get("Retry-After"))) is not None:
+        return max(seconds, 1.0)
+    if (reset := parse_seconds(headers.get("X-Ratelimit-Reset"))) is not None:
+        return min(max(reset - time.time() + 1, 1.0), 86400.0)
+    return 60.0

@@ -1,0 +1,175 @@
+"""Coordinator for the counters of the user's own tracks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .api import (
+    ApiError,
+    AuthError,
+    Profile,
+    RadarClient,
+    RateLimitedError,
+    Track,
+)
+from .const import (
+    CONF_EXCLUDED_WORDS,
+    CONF_MAX_TRACK_MINUTES,
+    CONF_UPDATE_HOURS,
+    CONF_USER_URN,
+    DEFAULT_EXCLUDED_WORDS,
+    DEFAULT_MAX_TRACK_MINUTES,
+    DEFAULT_UPDATE_HOURS,
+    DOMAIN,
+    LOGGER,
+)
+from .selection import is_selected
+
+# A track must be missing from this many complete lists in a row before the
+# integration asks whether it is gone.
+MISSES_BEFORE_CHECK = 2
+
+
+@dataclass(slots=True)
+class TrackRadarData:
+    """Runtime data of a config entry."""
+
+    client: RadarClient
+    counters: CountersCoordinator
+
+
+type TrackRadarConfigEntry = ConfigEntry[TrackRadarData]
+
+
+@dataclass(frozen=True, slots=True)
+class CountersData:
+    """Result of one update."""
+
+    profile: Profile
+    tracks: dict[str, Track]
+    excluded: int
+    complete: bool
+
+    @property
+    def total_plays(self) -> int | None:
+        """Return the sum of all plays, or None when a part is unknown."""
+        plays = [track.plays for track in self.tracks.values()]
+        if not self.complete or None in plays:
+            return None
+        return sum(count for count in plays if count is not None)
+
+
+class CountersCoordinator(DataUpdateCoordinator[CountersData]):
+    """Fetch the profile and the counters of all tracks."""
+
+    config_entry: TrackRadarConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: TrackRadarConfigEntry, client: RadarClient
+    ) -> None:
+        """Initialize the coordinator."""
+        super().__init__(
+            hass,
+            LOGGER,
+            config_entry=entry,
+            name="Track Radar counters",
+            update_interval=timedelta(
+                hours=entry.options.get(CONF_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
+            ),
+            # Keep writing unchanged values so that statistics have no gaps.
+            always_update=True,
+        )
+        self._client = client
+        self._misses: dict[str, int] = {}
+
+    async def _async_update_data(self) -> CountersData:
+        user_urn = self.config_entry.data[CONF_USER_URN]
+        try:
+            profile = await self._client.async_get_profile(user_urn)
+            page = await self._client.async_get_tracks(user_urn)
+        except AuthError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
+        except RateLimitedError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="rate_limited",
+                retry_after=err.retry_after,
+            ) from err
+        except ApiError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+        options = self.config_entry.options
+        words = options.get(CONF_EXCLUDED_WORDS, DEFAULT_EXCLUDED_WORDS)
+        minutes = options.get(CONF_MAX_TRACK_MINUTES, DEFAULT_MAX_TRACK_MINUTES)
+        tracks = {
+            track.urn: track
+            for track in page.tracks
+            if is_selected(track, words, minutes)
+        }
+        excluded = {track.urn for track in page.tracks} - tracks.keys()
+        await self._async_sync_devices(profile, tracks, excluded, page.complete)
+        return CountersData(profile, tracks, len(excluded), page.complete)
+
+    async def _async_sync_devices(
+        self,
+        profile: Profile,
+        tracks: dict[str, Track],
+        excluded: set[str],
+        complete: bool,
+    ) -> None:
+        """Follow renames and remove devices of deleted or excluded tracks."""
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(
+            registry, self.config_entry.entry_id
+        ):
+            urn = next((i for d, i in device.identifiers if d == DOMAIN), None)
+            if urn is None or urn == profile.urn:
+                continue
+            if track := tracks.get(urn):
+                self._misses.pop(urn, None)
+                if device.name != track.title:
+                    registry.async_update_device(device.id, name=track.title)
+            elif urn in excluded or (complete and await self._async_is_gone(urn)):
+                self._misses.pop(urn, None)
+                registry.async_remove_device(device.id)
+
+    async def _async_is_gone(self, urn: str) -> bool:
+        """Return whether a track missing from the list was really deleted."""
+        self._misses[urn] = self._misses.get(urn, 0) + 1
+        if self._misses[urn] < MISSES_BEFORE_CHECK:
+            return False
+        try:
+            return not await self._client.async_track_exists(urn)
+        except ApiError:
+            return False
+
+    @callback
+    def async_profile_device_id(self) -> str:
+        """Create or update the profile device and return its ID."""
+        profile = self.data.profile
+        return (
+            dr.async_get(self.hass)
+            .async_get_or_create(
+                config_entry_id=self.config_entry.entry_id,
+                identifiers={(DOMAIN, profile.urn)},
+                name=profile.username,
+                manufacturer="SoundCloud",
+                model="Profile",
+                entry_type=dr.DeviceEntryType.SERVICE,
+                configuration_url=profile.permalink_url,
+            )
+            .id
+        )
