@@ -28,7 +28,11 @@ class PlaylistMatch:
     tracks: int
     fit: float
     updated: datetime | None
-    own_tracks: int
+    # The own uploads in it. More may follow when it was not read to the end.
+    own: tuple[str, ...]
+    complete: bool
+    # Others are only of interest because an own upload is in them.
+    suits: bool
 
     def as_row(self) -> dict[str, Any]:
         """Describe the playlist for a table."""
@@ -39,7 +43,7 @@ class PlaylistMatch:
             "tracks": self.tracks,
             "fit": round(self.fit * 100),
             "updated": self.updated.date().isoformat() if self.updated else None,
-            "own_tracks": self.own_tracks,
+            "own_tracks": len(self.own),
         }
 
 
@@ -65,16 +69,20 @@ def candidates(
 def judge(
     playlist: FoundPlaylist,
     tracks: Iterable[FoundTrack],
+    complete: bool,
     settings: SceneSettings,
     own_urn: str,
 ) -> PlaylistMatch | None:
-    """Return the match, or None when the playlist does not suit."""
+    """Return the match, or None when it neither suits nor has an own upload."""
     tracks = list(tracks)
-    # Many playlists only collect the tracks of a single artist.
-    if len({item.artist_urn for item in tracks}) < MIN_PLAYLIST_ARTISTS:
+    if not tracks:
         return None
+    own = dict.fromkeys(i.track.urn for i in tracks if i.artist_urn == own_urn)
     fit = sum(belongs_to_scene(item.track, settings) for item in tracks) / len(tracks)
-    if fit < MIN_FIT:
+    # Many playlists only collect the tracks of a single artist.
+    artists = {item.artist_urn for item in tracks}
+    suits = len(artists) >= MIN_PLAYLIST_ARTISTS and fit >= MIN_FIT
+    if not suits and not own:
         return None
     return PlaylistMatch(
         title=playlist.title,
@@ -83,5 +91,7 @@ def judge(
         tracks=playlist.track_count or len(tracks),
         fit=fit,
         updated=parse_time(playlist.last_modified),
-        own_tracks=sum(item.artist_urn == own_urn for item in tracks),
+        own=tuple(own),
+        complete=complete,
+        suits=suits,
     )

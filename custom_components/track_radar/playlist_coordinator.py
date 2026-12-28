@@ -47,6 +47,8 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         self._counters = counters
         self._settings = settings
         self.data = None
+        # Do not suit, but an own upload is in them. Only the page shows these.
+        self.also_in: list[PlaylistMatch] = []
 
     async def _async_update_data(self) -> list[PlaylistMatch] | None:
         if not self._settings.terms:
@@ -62,13 +64,15 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
                 found, own_urn, dt_util.utcnow(), MAX_CANDIDATES
             ):
                 try:
-                    tracks = await self._client.async_get_playlist_tracks(playlist.urn)
+                    listing = await self._client.async_get_playlist_tracks(playlist.urn)
                 except AuthError, RateLimitedError:
                     raise
                 except ApiError:
                     # Deleted or private by now.
                     continue
-                if match := judge(playlist, tracks, self._settings, own_urn):
+                if match := judge(
+                    playlist, listing.items, listing.complete, self._settings, own_urn
+                ):
                     matches.append(match)
         except AuthError as err:
             raise ConfigEntryAuthFailed(
@@ -81,4 +85,6 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
                 translation_placeholders={"error": str(err)},
             ) from err
         self.update_interval = SCAN_INTERVAL
-        return sorted(matches, key=lambda m: (-(m.likes or 0), -m.fit))
+        matches.sort(key=lambda m: (-(m.likes or 0), -m.fit))
+        self.also_in = [match for match in matches if not match.suits]
+        return [match for match in matches if match.suits]

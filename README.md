@@ -220,6 +220,9 @@ Einmal pro Woche und nach jedem Start sucht die Integration Playlists mit den
 Genre-Tags als Suchwort. Die 40 beliebtesten werden gelesen. Übrig bleiben Playlists mit
 mindestens 10 Tracks von 5 Artists, die in den letzten 180 Tagen geändert wurden und zu
 mindestens 30 % aus Tracks der Szene bestehen (`fit`). Alben und eigene Playlists fehlen.
+Die Seite zeigt je Playlist, welche deiner Tracks und Sets schon drin sind, und zusätzlich
+gelesene Playlists, die sonst nicht passen, in denen du aber bist. Alle Playlists mit deinen
+Tracks kann sie nicht finden, denn die API bietet diese Suche nicht an.
 Eintragen kann die Integration nichts, dafür musst du die Betreiber selbst fragen.
 
 ## Einstellungen

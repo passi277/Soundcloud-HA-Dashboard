@@ -457,7 +457,11 @@ async def async_page_data(
         ],
         "playlists": None
         if data.playlists.data is None
-        else [match.as_row() for match in data.playlists.data],
+        else [
+            match.as_row()
+            | {"own": match.own, "complete": match.complete, "suits": match.suits}
+            for match in (*data.playlists.data, *data.playlists.also_in)
+        ],
         **_scene(report, tracks),
     }
     if supporters:

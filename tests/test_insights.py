@@ -12,6 +12,7 @@ from custom_components.track_radar.const import DOMAIN
 from custom_components.track_radar.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.track_radar.page import async_page_data
 from custom_components.track_radar.playlists import candidates, judge
 from custom_components.track_radar.scene import (
     ABOVE,
@@ -255,8 +256,9 @@ def test_candidates():
 def test_judge():
     listed = FoundPlaylist.from_api(playlist(1))
 
-    def match(items):
-        return judge(listed, [FoundTrack.from_api(i) for i in items], SETTINGS, USER)
+    def match(items, complete=True):
+        found = [FoundTrack.from_api(i) for i in items]
+        return judge(listed, found, complete, SETTINGS, USER)
 
     good = [result(i, i) for i in range(6)]
     other = [result(10 + i, 10 + i, genre="Jazz", tags=("Jazz",)) for i in range(6)]
@@ -273,6 +275,14 @@ def test_judge():
     assert match([result(i, 1) for i in range(6)]) is None
     assert match([]) is None
 
+    # An own upload counts once, and makes any playlist worth showing.
+    own = result(50, 50, user={"urn": USER, "username": "x", "followers_count": 1})
+    found = match([*good, own, own], complete=False)
+    assert found.own == ("soundcloud:tracks:1050",)
+    assert found.suits
+    assert not found.complete
+    assert not match([*other, own]).suits
+
 
 # --- in Home Assistant ------------------------------------------------------
 
@@ -284,14 +294,28 @@ async def test_sensors(hass, hass_storage, session, entry):
         account(3, 10, city="Musterstadt"),
     )
     session.routes["/playlists"] = page(
-        playlist(1, last_modified=None), playlist(2, last_modified=None)
+        *(playlist(n, last_modified=None) for n in (1, 2, 3))
     )
     session.routes["/playlists/soundcloud:playlists:1/tracks"] = page(
         *(result(i, i) for i in range(6))
     )
     session.routes["/playlists/soundcloud:playlists:2/tracks"] = FakeResponse(404)
+    # The own track is only on the second page of this one.
+    third = "/playlists/soundcloud:playlists:3/tracks"
+    mine = result(1, 1, user={"urn": USER, "username": "x", "followers_count": 1})
+    session.routes[third] = page(
+        result(2, 2), next_href=f"https://api.soundcloud.com{third}/more"
+    )
+    session.routes[f"{third}/more"] = page(mine)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
+
+    # Playlists that do not suit are on the page only when an own track is in them.
+    data = await async_page_data(hass, entry)
+    assert [(p["own_tracks"], p["suits"]) for p in data["playlists"]] == [
+        (0, True),
+        (1, False),
+    ]
 
     known = state(hass, "known_followers")
     assert known.state == "1"

@@ -30,6 +30,7 @@ PAGE_SIZE = 200
 MAX_PAGES = 50
 # Search windows with more results than this are split by the caller.
 MAX_SEARCH_PAGES = 5
+MAX_PLAYLIST_TRACK_PAGES = 10
 MAX_PLAYLIST_PAGES = 2
 MAX_REDIRECTS = 3
 MAX_ATTEMPTS = 4
@@ -173,21 +174,21 @@ class RadarClient:
                 continue
         return Listing(tuple(found), complete)
 
-    async def async_get_playlist_tracks(self, playlist_urn: str) -> list[FoundTrack]:
-        """Fetch the first tracks of a playlist, enough to judge it."""
-        items, _ = await self._async_get_all(
+    async def async_get_playlist_tracks(self, playlist_urn: str) -> Listing[FoundTrack]:
+        """Fetch the tracks of a playlist, also to find the own ones in it."""
+        items, complete = await self._async_get_all(
             (BASE_URL / "playlists" / playlist_urn / "tracks").with_query(
                 access="playable,preview,blocked", linked_partitioning="true"
             ),
-            max_pages=1,
+            max_pages=MAX_PLAYLIST_TRACK_PAGES,
         )
         found: list[FoundTrack] = []
         for item in items:
             try:
                 found.append(FoundTrack.from_api(item))
             except ApiError:
-                continue
-        return found
+                complete = False
+        return Listing(tuple(found), complete)
 
     async def async_get_comment_marks(self, track_urn: str) -> Listing[CommentMark]:
         """Fetch the positions of the comments on a track, without their text."""
