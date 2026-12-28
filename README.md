@@ -73,8 +73,9 @@ den ersten 25 Zeilen der Sensoren.
   den Stellen der Kommentare. Die Sensoren zählen weiterhin nur Tracks.
 - **Hell und dunkel:** Die Seite folgt Home Assistant. Der Knopf mit Mond oder Sonne stellt
   sie um, das merkt sich der jeweilige Browser.
-- Die Listen der Sets werden einmal am Tag gelesen, nach einem Neustart sofort noch einmal,
-  wenn genug vom Tageslimit für Likes übrig ist. Sonst fehlen bis dahin die Namen.
+- Die Listen der Sets werden einmal am Tag gelesen, nach einem Neustart noch einmal, weil
+  Namen nicht gespeichert werden. Ist zu wenig vom Tageslimit für Likes übrig, kommen erst
+  Reposts und Kommentare und die Likes, sobald es wieder reicht. Die Seite nennt die Zeit.
 - „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
   aufgeht. Namen von Unterstützern und Followern sind nur auf Wunsch dabei. Den Knopf gibt
   es nur in breiten Fenstern.

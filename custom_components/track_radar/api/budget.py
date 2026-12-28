@@ -45,6 +45,14 @@ class LikesBudget:
         """Return how many requests are still possible now."""
         return self._limit - len(self.used)
 
+    def free_at(self, count: int) -> float:
+        """Return the time from which this many requests are possible."""
+        used = sorted(self.used)
+        too_many = len(used) + count - self._limit
+        if too_many <= 0:
+            return self._now()
+        return used[min(too_many, len(used)) - 1] + WINDOW
+
     def take(self) -> None:
         """Count one request, or refuse it."""
         if len(self.used) >= self._limit:

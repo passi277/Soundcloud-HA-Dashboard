@@ -479,3 +479,11 @@ async def test_blueprint(hass, session, entry):
             "1 neuer Unterstützer ab 5.000 Followern",
         )
     ]
+
+
+def test_budget_knows_when_enough_is_free():
+    budget = LikesBudget([100, 200, 300], limit=4, now=lambda: 1000)
+    assert budget.free_at(1) == 1000
+    assert budget.free_at(2) == 100 + 24 * 3600
+    assert budget.free_at(4) == 300 + 24 * 3600
+    assert LikesBudget(limit=4, now=lambda: 1000).free_at(4) == 1000

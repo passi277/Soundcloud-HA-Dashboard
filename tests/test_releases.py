@@ -183,6 +183,50 @@ async def test_sets_are_read_once_a_day(hass, session, entry, freezer):
     assert session.count(path) == count + 1
 
 
+async def test_restart_without_budget_reads_all_but_likes(
+    hass, session, entry, freezer
+):
+    freezer.move_to(NOW)
+    base = "/tracks/soundcloud:tracks:3"
+    session.routes[f"{base}/favoriters"] = page(account(5, 8000))
+    session.routes[f"{base}/reposters"] = page(account(6, 9000))
+    await start(hass, entry)
+    freezer.tick(timedelta(hours=2))
+    budget = entry.runtime_data.client.likes_budget
+    while budget.left >= 150:
+        budget.take()
+    await entry.runtime_data.supporters.async_refresh()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert session.count(f"{base}/favoriters") == 1
+    data = await async_page_data(hass, entry)
+    assert (data["sets_loaded"], data["sets_partial"]) == (False, True)
+    (person,) = data["people"]
+    assert (person["followers"], person["reposted"]) == (9000, ["soundcloud:tracks:3"])
+    assert person["liked"] == []
+    assert data["sets_expected"] == (NOW + DAY).isoformat()
+
+    # The likes follow as soon as enough old requests no longer count.
+    supporters = entry.runtime_data.supporters
+    budget = entry.runtime_data.client.likes_budget
+    budget._now = lambda: dt_util.utcnow().timestamp()
+    old = (NOW - timedelta(hours=20)).timestamp()
+    budget._used = [old] * 100 + [NOW.timestamp()] * 200
+    supporters._schedule_recheck()
+    assert supporters.sets_expected() == NOW + timedelta(hours=4)
+    freezer.move_to(NOW + timedelta(hours=3))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert session.count(f"{base}/favoriters") == 1
+    freezer.move_to(NOW + timedelta(hours=4, minutes=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert session.count(f"{base}/favoriters") == 2
+    data = await async_page_data(hass, entry)
+    assert data["sets_loaded"]
+    assert {p["followers"] for p in data["people"]} == {8000, 9000}
+
+
 async def test_restart_reads_the_sets_again(hass, session, entry, freezer):
     freezer.move_to(NOW)
     path = "/tracks/soundcloud:tracks:3/favoriters"

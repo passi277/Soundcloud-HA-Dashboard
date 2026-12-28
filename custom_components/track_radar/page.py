@@ -478,6 +478,8 @@ async def async_page_data(
         ],
         "people": None,
         "sets_loaded": bool(supporters and supporters.sets_loaded),
+        "sets_partial": bool(supporters and supporters.sets_partial),
+        "sets_expected": data.supporters.sets_expected().isoformat(),
         "releases": data.counters.releases.report(counters.tracks)
         + data.counters.releases.report(counters.sets),
         **_movement(entry),

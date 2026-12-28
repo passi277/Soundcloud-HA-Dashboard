@@ -94,6 +94,8 @@ class SupportersData:
     # The same for the sets, which only the page shows.
     # False until the sets were read once since the start.
     sets_loaded: bool
+    # Until then, whether at least their reposts and comments are known.
+    sets_partial: bool
     places_with_sets: dict[str, dict[str, Any]]
     set_hotspots: dict[str, list[Hotspot]]
 
@@ -169,6 +171,17 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             return now
         return self._sets_read + SETS_EVERY
 
+    def sets_expected(self) -> datetime:
+        """Return when the sets are read, as early as the budget allows it."""
+        due = self._sets_due()
+        if self._sets_loaded:
+            return due
+        free = self._client.likes_budget.free_at(SPARE_LIKES_REQUESTS)
+        return min(due, dt_util.utc_from_timestamp(free))
+
+    def _sets_partial(self) -> bool:
+        return any((urn, REPOSTS) in self._accounts for urn in self._counters.data.sets)
+
     async def _async_update_lists(self) -> SupportersData:
         sets = self._counters.data.sets
         with_sets = self._sets_due() - dt_util.utcnow() <= SETS_EARLY or (
@@ -185,6 +198,11 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self.presence.forget(uploads, dt_util.utcnow(), self._retention)
         try:
             read, failed = await self._async_read_lists(wanted)
+            if not with_sets and not self._sets_loaded:
+                # Only likes have a budget, so the rest does not have to wait.
+                await self._async_read_keys(
+                    [(track, k) for track in sets.values() for k in (REPOSTS, COMMENTS)]
+                )
             await self._async_read_followers()
             await self._async_look_up_people(before)
             if with_sets:
@@ -256,7 +274,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             return
         due = [*self.presence.unconfirmed().values()]
         if self._counters.data.sets:
-            due.append(self._sets_due())
+            due.append(self.sets_expected())
         if due:
             delay = max(min(due) - dt_util.utcnow(), at_least)
             self._cancel_recheck = async_call_later(
@@ -275,7 +293,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             sets = self._counters.data.sets
             uploads = {**self._counters.data.tracks, **sets}
             before = self._known_accounts()
-            with_sets = self._sets_due() <= now
+            with_sets = self.sets_expected() <= now
             missing = self.presence.unconfirmed()
             suspects = [key for key, due in missing.items() if due <= now]
             keys = [
@@ -300,6 +318,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 self.data = replace(
                     self.data,
                     sets_loaded=self._sets_loaded,
+                    sets_partial=self._sets_partial(),
                     places_with_sets=self._places_with_sets(),
                     set_hotspots=self._set_hotspots,
                 )
@@ -610,6 +629,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             new=new,
             hotspots=hotspots,
             sets_loaded=self._sets_loaded,
+            sets_partial=self._sets_partial(),
             places_with_sets=self._places_with_sets(),
             set_hotspots=self._set_hotspots,
             incomplete=gaps + len(failed),
