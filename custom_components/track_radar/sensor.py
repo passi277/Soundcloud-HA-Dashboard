@@ -19,7 +19,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .api import Track
 from .const import DOMAIN
 from .coordinator import CountersCoordinator, CountersData, TrackRadarConfigEntry
-from .scene import niches
+from .scene import ABOVE, BELOW, niches
 from .scene_coordinator import SceneCoordinator
 from .supporter_coordinator import SupportersCoordinator, SupportersData
 from .tag_advice import advise, tag_table
@@ -126,6 +126,16 @@ def _mistakes(report: dict[str, Any] | None, tracks: list[Track]) -> list[dict]:
     ]
 
 
+def _tag_check(report: dict[str, Any], tracks: list[Track]) -> list[dict]:
+    """Return the most telling tags: clear results, then own tags, then the rest."""
+    rows = tag_table(report, tracks)
+    # Sorting is stable, so common tags stay in front within each group.
+    rows.sort(
+        key=lambda row: (row["status"] not in (ABOVE, BELOW), not row["own_tracks"])
+    )
+    return rows[:MAX_ROWS]
+
+
 SCENE_SENSORS = (
     SceneSensorDescription(
         key="scene_tracks",
@@ -146,7 +156,7 @@ SCENE_SENSORS = (
         translation_key="scene_tags",
         value_fn=lambda report, tracks: len(report["tags"]) if report else None,
         attributes_fn=lambda report, tracks: {
-            "rows": tag_table(report, tracks)[:MAX_ROWS] if report else []
+            "rows": _tag_check(report, tracks) if report else []
         },
     ),
     SceneSensorDescription(

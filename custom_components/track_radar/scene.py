@@ -33,6 +33,9 @@ ABOVE = "above"
 BELOW = "below"
 UNCLEAR = "unclear"
 TOO_FEW = "too_little_data"
+
+# A niche tag is used by at most this share of the artists.
+NICHE_SHARE = 0.05
 DIFFERENT = "different"
 
 _FREE = re.compile(r"\bfree\s*-?\s*(dl|download)\b", re.IGNORECASE)
@@ -472,10 +475,10 @@ def evaluate(
 
 
 def niches(report: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return tags that few tracks use and that run clearly above average."""
-    rows = report["tags"]
-    if not rows:
-        return []
-    usual = median(row["tracks"] for row in rows)
-    found = [r for r in rows if r["status"] == ABOVE and r["tracks"] <= usual]
+    """Return tags that few artists use and that run clearly above average."""
+    found = [
+        row
+        for row in report["tags"]
+        if row["status"] == ABOVE and row["share"] <= NICHE_SHARE
+    ]
     return sorted(found, key=lambda row: -row["low"])

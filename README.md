@@ -87,8 +87,10 @@ außerdem etwa jedes zwanzigste nur durch Zufall auffällig aus.
   Szene-Track, 1,2 = 20 % mehr Plays als erwartet), `low`/`high` (95-%-Bereich),
   `share` (Anteil der Artists), `good_share` (Anteil unter den Artists mit Tracks im
   besten Viertel) und `own_tracks` (eigene Tracks mit diesem Tag).
-- **Nischen-Tags:** Tags, die sicher über dem Durchschnitt liegen und seltener sind als
-  das mittlere ausgewertete Tag. „Selten“ gilt innerhalb der Stichprobe.
+  Der Sensor zeigt 25 Tags: zuerst klare Ergebnisse, dann deine eigenen Tags, dann die
+  häufigsten. Alle Tags liefert die Aktion `track_radar.get_scene_report`.
+- **Nischen-Tags:** Tags, die sicher über dem Durchschnitt liegen und die
+  höchstens 5 % der Artists benutzen. „Selten“ gilt innerhalb der Stichprobe.
 - **Vergleichsgruppe** (`peers` an „Szene-Tracks“): Artists mit 300 bis 2.000 Followern
   und mindestens 2 Tracks. Das beste Viertel wird mit dem Rest verglichen: Anzahl Tags,
   Länge, Free Download, Tags. Dazu die Leistung je Wochentag (0 = Montag).

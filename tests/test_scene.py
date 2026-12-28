@@ -26,6 +26,7 @@ from custom_components.track_radar.scene import (
     parse_time,
     share_interval,
 )
+from custom_components.track_radar.sensor import _tag_check
 from custom_components.track_radar.tag_advice import advise, split_tags, tag_table
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
@@ -152,7 +153,31 @@ def test_known_result():
     assert (strong["tracks"], strong["artists"], strong["share"]) == (60, 15, 0.25)
     assert strong["good_share"] > strong["share"]
     assert strong["without_bpm"] == 15
-    assert [r["tag"] for r in niches(report)] == ["Strong"]
+    # A quarter of the artists use it, so it is no niche.
+    assert niches(report) == []
+
+
+def test_niches_are_rare_and_clearly_better():
+    tags = [
+        {"tag": "Rare", "status": ABOVE, "share": 0.02, "low": 1.1},
+        {"tag": "Limit", "status": ABOVE, "share": 0.05, "low": 1.3},
+        {"tag": "Common", "status": ABOVE, "share": 0.06, "low": 1.5},
+        {"tag": "Unsure", "status": UNCLEAR, "share": 0.02, "low": 0.9},
+    ]
+    assert [r["tag"] for r in niches({"tags": tags})] == ["Limit", "Rare"]
+    assert niches({"tags": []}) == []
+
+
+def test_tag_check_keeps_clear_results_and_own_tags():
+    def tag(name, status):
+        return {"key": name, "tag": name, "status": status}
+
+    tags = [tag(f"common {i}", UNCLEAR) for i in range(40)]
+    tags += [tag("mine", UNCLEAR), tag("weak", BELOW), tag("strong", ABOVE)]
+    own = Track.from_api({**scene()[0], "genre": "", "tag_list": "mine"})
+    rows = _tag_check({"tags": tags}, [own])
+    assert [r["tag"] for r in rows[:4]] == ["weak", "strong", "mine", "common 0"]
+    assert len(rows) == 25
 
 
 def test_bigger_and_older_is_not_better():
@@ -379,7 +404,7 @@ async def test_scan(hass, hass_storage, session, entry):
     # 166 days in weeks, once as genre and once as tag.
     assert searches(session) == 48
     assert int(state(hass, "scene_tags").state) >= 4
-    assert state(hass, "niche_tags").attributes["rows"][0]["tag"] == "Strong"
+    assert state(hass, "niche_tags").state == "0"
     (row_,) = state(hass, "tag_suggestions").attributes["rows"]
     assert row_["track"] == "Demo Track 1"
     (mistake,) = state(hass, "tag_mistakes").attributes["rows"]
