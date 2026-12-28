@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 4.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.5.0.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -33,6 +33,12 @@ pseudonym, nicht anonym. Die Löschfrist läuft nur, solange die Integration akt
 Namen stehen in Attributen, die Home Assistant nicht aufzeichnet, und in der Antwort der
 Aktion. Wer diese Antwort in eigenen Automationen oder Nachrichten verwendet, speichert
 sie womöglich selbst.
+
+Die Auswertungsseite schickt diese Daten nur an den Browser angemeldeter Administratoren
+und speichert dort nichts. Ein Export entsteht nur per Klick. Namen von Unterstützern und
+Followern sind darin nur auf Wunsch enthalten, Titel gefundener Playlists immer. Für die
+gespeicherte Datei, ihre Weitergabe und ihre Löschung ist verantwortlich, wer sie
+exportiert.
 
 **Weitergabe:** keine. Die Integration ruft nur die API von SoundCloud auf.
 Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.

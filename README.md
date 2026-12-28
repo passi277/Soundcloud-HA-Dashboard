@@ -23,6 +23,22 @@ Follower und Orte, Playlists).
 
 HACS unterstützt laut eigener Doku nur öffentliche Repositories.
 
+## Auswertungsseite
+
+Nach der Einrichtung steht „Track Radar“ in der Seitenleiste von Home Assistant
+(`/track-radar`): Überblick, Tracks, Tags, Szene und Reichweite mit allen Daten statt nur
+den ersten 25 Zeilen der Sensoren.
+
+- Nur Administratoren sehen den Eintrag und die Daten. Die Dateien der Seite enthalten
+  selbst keine Daten.
+- Der Verlauf kommt aus der Langzeitstatistik der Zähler. Deaktivierte Zähler haben keinen
+  Verlauf.
+- „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
+  aufgeht. Namen von Unterstützern und Followern sind nur auf Wunsch dabei. Den Knopf gibt
+  es nur in breiten Fenstern.
+- Fällt die Seite aus, laufen Sensoren und Sammlung weiter. Umgekehrt zeigt sie „Wird
+  gerade gesammelt“, solange ein Teil noch fehlt.
+
 ## Sensoren
 
 | Gerät | Sensor | Standard |
@@ -207,6 +223,7 @@ Aufgezeichnete Statistiken bleiben in Home Assistant und lassen sich unter
 pip install -r requirements_test.txt
 ruff check . && ruff format --check .
 pytest
+node tests/frontend/test.cjs  # Seite im Browser, braucht Playwright
 ```
 
 Tests nutzen nur erfundene Daten. Echte Namen, Titel, Adressen und Zugangsdaten

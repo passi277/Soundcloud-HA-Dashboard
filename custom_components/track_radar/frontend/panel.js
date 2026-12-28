@@ -1,0 +1,40 @@
+// Shows the page inside Home Assistant and feeds it over the connection of
+// the logged-in user. There is no token or data in these files.
+import { mount } from "./app.js";
+
+const REFRESH = 10 * 60 * 1000;
+const file = (name) => fetch(new URL(name, import.meta.url)).then((r) => { if (!r.ok) throw new Error(name); return r.text(); });
+
+class TrackRadarPanel extends HTMLElement {
+  set hass(hass) {
+    this._hass = hass; this.style.colorScheme = hass.themes?.darkMode ? "dark" : "light";
+    if (this.isConnected) this._start();
+  }
+  connectedCallback() {
+    if (this._hass) this._start();
+    this._timer = setInterval(() => document.hidden || this._load(), REFRESH);
+  }
+  disconnectedCallback() { clearInterval(this._timer); this._page?.destroy(); this._page = this._started = undefined; }
+
+  async _start() {
+    if (this._started) return; this._started = true;
+    const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+    try { this._css ??= await file("style.css"); } catch { this._css = ""; }
+    if (!this._started) return;
+    root.innerHTML = `<style>${this._css}</style>`; this._message("…"); await this._load();
+  }
+  _message(text) {
+    let el = this.shadowRoot.querySelector(".message"); if (text == null) return el?.remove();
+    if (!el) { el = document.createElement("div"); el.className = "app message"; el.style.cssText = "display:grid;place-items:center;padding:24px;text-align:center"; this.shadowRoot.append(el); }
+    el.textContent = text;
+  }
+  async _load() {
+    const de = this._hass.language?.startsWith("de"); let data;
+    try { data = await this._hass.callWS({ type: "track_radar/page", ...(this._entry ? { entry_id: this._entry } : {}) }); }
+    catch (err) { if (!this._page && this._started) this._message(err?.code === "not_loaded" ? (de ? "Track Radar startet noch. Die Seite versucht es gleich wieder." : "Track Radar is still starting. The page will try again.") : de ? "Die Daten konnten nicht geladen werden. Die Seite versucht es gleich wieder." : "The data could not be loaded. The page will try again."); if (this._started && !this._page) setTimeout(() => this._started && this._load(), 10000); return; }
+    if (!this._started) return; this._message(null);
+    if (this._page) this._page.update(data);
+    else this._page = mount(this.shadowRoot, { data, lang: de ? "de" : "en", source: async () => ({ css: this._css, code: await file("app.js") }), onMenu: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })), onProfile: (id) => { this._entry = id; this._load(); } });
+  }
+}
+if (!customElements.get("track-radar-panel")) customElements.define("track-radar-panel", TrackRadarPanel);

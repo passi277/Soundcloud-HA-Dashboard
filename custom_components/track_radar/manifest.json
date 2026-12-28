@@ -1,8 +1,17 @@
 {
   "domain": "track_radar",
   "name": "Track Radar",
+  "after_dependencies": [
+    "frontend",
+    "panel_custom",
+    "recorder"
+  ],
   "codeowners": [],
   "config_flow": true,
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://developers.soundcloud.com/docs/api/guide",
   "integration_type": "service",
   "iot_class": "cloud_polling",
@@ -10,5 +19,5 @@
     "custom_components.track_radar"
   ],
   "requirements": [],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

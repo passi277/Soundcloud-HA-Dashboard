@@ -159,6 +159,7 @@ class TagHistory:
         start = max([at - WINDOW, *(t for t in others if t < at)])
         end = min([at + WINDOW, now, *(t for t in others if t > at)])
         row: dict[str, Any] = {
+            "urn": urn,
             "track": current[urn].title,
             "url": current[urn].permalink_url,
             "changed_at": change["at"],

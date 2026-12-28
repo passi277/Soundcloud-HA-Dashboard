@@ -1,0 +1,318 @@
+"""The evaluation page in the sidebar, and the data it shows.
+
+The files of the page hold no data. Everything it shows is sent over the
+connection of a logged-in administrator and is never written to disk.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_integration
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN, LOGGER
+from .scene import DIFFERENT, niches
+from .tag_advice import advise, combo_table, tag_table
+
+if TYPE_CHECKING:
+    from .coordinator import TrackRadarConfigEntry
+
+PANEL_PATH = "track-radar"
+FILES = Path(__file__).parent / "frontend"
+HISTORY = timedelta(days=400)
+COUNTERS = ("plays", "likes", "reposts", "comments", "downloads")
+
+
+async def async_setup_page(hass: HomeAssistant) -> None:
+    """Serve the files and answer the requests of the page."""
+    version = (await async_get_integration(hass, DOMAIN)).version
+    # The version in the address makes browsers load new files after an update.
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(f"/{DOMAIN}/{version}", str(FILES), True)]
+    )
+    websocket_api.async_register_command(hass, ws_page)
+
+
+async def async_show_panel(hass: HomeAssistant) -> None:
+    """Add the page to the sidebar, once for all profiles."""
+    if "frontend" not in hass.config.components:
+        return
+    from homeassistant.components import frontend, panel_custom
+
+    if PANEL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
+        return
+    version = (await async_get_integration(hass, DOMAIN)).version
+    try:
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_PATH,
+            webcomponent_name="track-radar-panel",
+            sidebar_title="Track Radar",
+            sidebar_icon="mdi:radar",
+            module_url=f"/{DOMAIN}/{version}/panel.js",
+            require_admin=True,
+        )
+    except ValueError as err:
+        # The sensors work without the page.
+        LOGGER.warning("The page could not be added to the sidebar: %s", err)
+
+
+@callback
+def async_hide_panel(hass: HomeAssistant, leaving: str) -> None:
+    """Remove the page when the last profile is unloaded."""
+    if "frontend" not in hass.config.components or any(
+        entry.entry_id != leaving for entry in _loaded(hass)
+    ):
+        return
+    from homeassistant.components import frontend
+
+    frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)
+
+
+def _loaded(hass: HomeAssistant) -> list[TrackRadarConfigEntry]:
+    return [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+    ]
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/page", vol.Optional("entry_id"): str}
+)
+@websocket_api.async_response
+async def ws_page(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send everything the page shows."""
+    entries = _loaded(hass)
+    wanted = msg.get("entry_id")
+    entry = next((e for e in entries if wanted in (None, e.entry_id)), None)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "Track Radar is not loaded")
+        return
+    result = await async_page_data(hass, entry)
+    result["profiles"] = [{"id": e.entry_id, "name": e.title} for e in entries]
+    connection.send_result(msg["id"], result)
+
+
+async def _async_history(
+    hass: HomeAssistant, current: dict[str, int | None]
+) -> tuple[list[str], dict[str, list[int | None]]]:
+    """Return one value per day for every unique ID, ending with today."""
+    registry = er.async_get(hass)
+    entities = {
+        entity_id: unique_id
+        for unique_id in current
+        if (entity_id := registry.async_get_entity_id("sensor", DOMAIN, unique_id))
+    }
+    now = dt_util.now()
+    rows: dict[str, list[Any]] = {}
+    if "recorder" in hass.config.components and entities:
+        from homeassistant.components.recorder import (
+            get_instance,
+            statistics,
+        )
+
+        rows = await get_instance(hass).async_add_executor_job(
+            statistics.statistics_during_period,
+            hass,
+            dt_util.start_of_local_day(now - HISTORY),
+            None,
+            set(entities),
+            "day",
+            None,
+            {"state"},
+        )
+    known: dict[str, dict[date, int]] = {
+        entities[entity_id]: {
+            dt_util.as_local(
+                datetime.fromtimestamp(item["start"], dt_util.UTC)
+            ).date(): round(item["state"])
+            for item in items
+            if item.get("state") is not None
+        }
+        for entity_id, items in rows.items()
+    }
+    today = now.date()
+    start = min((d for days in known.values() for d in days), default=today)
+    dates = [start + timedelta(days=n) for n in range((today - start).days + 1)]
+    series: dict[str, list[int | None]] = {}
+    for unique_id, value in current.items():
+        days = known.get(unique_id, {})
+        values: list[int | None] = []
+        for day in dates:
+            # Days without a value, for example while Home Assistant was off.
+            values.append(days.get(day, values[-1] if values else None))
+        if value is not None:
+            values[-1] = value
+        series[unique_id] = values
+    return [day.isoformat() for day in dates], series
+
+
+def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
+    if not report:
+        return {"tags": None, "scene": None}
+    niche = {row["key"] for row in niches(report)}
+    trends = report["trends"] or {}
+    peers = report["peers"]
+
+    def contrast(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "feature": row["feature"],
+            "top": row["top"]["value"],
+            "rest": row["rest"]["value"],
+            "clear": row["status"] == DIFFERENT,
+        }
+
+    return {
+        "scene": {
+            "tracks": report["sample"]["used"],
+            "artists": report["sample"]["artists"],
+            "coverage": report.get("coverage"),
+            "scanned_at": report.get("scanned_at"),
+        },
+        "tags": [
+            row | {"niche": source["key"] in niche}
+            for row, source in zip(
+                tag_table(report, tracks), report["tags"], strict=True
+            )
+        ],
+        "combos": combo_table(report, tracks),
+        "trends": trends.get("tags", []),
+        "recent_days": trends.get("recent_days"),
+        "months": [
+            row | {"bpm": row["bpm"]["value"]} for row in trends.get("months", [])
+        ],
+        "templates": trends.get("templates", []),
+        "peers": {
+            "artists": peers["artists"],
+            "top_artists": peers["top_artists"],
+            "features": [contrast(row) for row in peers["features"]],
+            "tags": [contrast(row) for row in peers["tags"]],
+            "weekdays": peers["weekdays"],
+        }
+        if peers
+        else None,
+    }
+
+
+async def async_page_data(
+    hass: HomeAssistant, entry: TrackRadarConfigEntry
+) -> dict[str, Any]:
+    """Collect everything the page shows. Never store or log the result."""
+    data = entry.runtime_data
+    counters, supporters = data.counters.data, data.supporters.data
+    tracks = list(counters.tracks.values())
+    profile = counters.profile
+
+    current = {f"{profile.urn}_followers": profile.followers}
+    for track in tracks:
+        for key in COUNTERS:
+            current[f"{track.urn}_{key}"] = getattr(track, key)
+    dates, series = await _async_history(hass, current)
+
+    report = data.scene.data
+    rows = []
+    for track in tracks:
+        advice = advise(report, [track])[0]
+        mistakes = advice["mistakes"]
+        rows.append(
+            {
+                "id": track.urn,
+                "title": track.title,
+                "url": track.permalink_url,
+                "seconds": (track.duration_ms or 0) // 1000,
+                "series": {key: series[f"{track.urn}_{key}"] for key in COUNTERS},
+                "tags": list(track.tags),
+                "bad": [tag for m in mistakes for tag in m["found"]]
+                + [row["tag"] for row in advice["review"]],
+                "add": [
+                    row["tag"]
+                    for row in advice["tags"]
+                    if not row["reason"].startswith("keep")
+                ],
+                "tip": [row["tag"] for row in advice["tags"]] if report else None,
+                "mistake": mistakes[0] if mistakes else None,
+                "hotspots": [
+                    {"at": spot.start_ms // 1000, "people": spot.people}
+                    for spot in (supporters.hotspots if supporters else {}).get(
+                        track.urn, ()
+                    )
+                ],
+            }
+        )
+
+    now = dt_util.utcnow()
+    history = data.counters.history
+    ready = history.baseline_ready(tracks)
+    updated = data.counters.updated_at or now
+    result: dict[str, Any] = {
+        "entry_id": entry.entry_id,
+        "artist": entry.title,
+        "updated": updated.isoformat(),
+        "limit": data.supporters.threshold,
+        "dates": dates,
+        "followers_series": series[f"{profile.urn}_followers"],
+        "tracks": rows,
+        "supporters": None,
+        "followers": None,
+        "place_sample": None,
+        "scene_enabled": data.scene.enabled,
+        "ready_from": ready.isoformat() if ready else None,
+        "changes": [
+            {
+                **{key: row[key] for key in row if key not in ("url", "changed_at")},
+                "track": row["urn"],
+                "at": dt_util.as_local(
+                    datetime.fromisoformat(row["changed_at"])
+                ).isoformat(),
+            }
+            for row in history.report(tracks, now)
+        ],
+        "playlists": None
+        if data.playlists.data is None
+        else [match.as_row() for match in data.playlists.data],
+        **_scene(report, tracks),
+    }
+    if supporters:
+        fresh = {account.urn for account in supporters.recent}
+        sample = supporters.places
+        result |= {
+            "supporters": [
+                {
+                    "name": account.username,
+                    "url": account.permalink_url,
+                    "followers": account.followers,
+                    "liked": sorted(account.liked),
+                    "reposted": sorted(account.reposted),
+                    "fresh": account.urn in fresh,
+                }
+                for account in supporters.known
+            ],
+            "followers": None
+            if supporters.known_followers is None
+            else data.supporters.follower_rows(),
+            "followers_read": supporters.followers_read,
+            "cities": sample["cities"],
+            "countries": sample["countries"],
+            "place_sample": {
+                "people": sample["people"],
+                "city": sample["with_city"],
+                "country": sample["with_country"],
+            },
+        }
+    return result

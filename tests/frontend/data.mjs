@@ -1,0 +1,38 @@
+// Nur erfundene Namen und Zahlen, mit festem Startwert.
+let s = 42; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+const pick = (a) => a[Math.floor(rnd() * a.length)], r1 = (x) => Math.round(x * 100) / 100;
+const DAYS = 180, end = Date.UTC(2026, 11, 28), day = (i) => new Date(end - (DAYS - 1 - i) * 864e5).toISOString().slice(0, 10);
+const dates = [...Array(DAYS)].map((_, i) => day(i));
+const url = (x) => `https://soundcloud.com/${x}`;
+const defs = [["Betonherz", 14210, .064], ["Nachtschicht", 9120, .041], ["Funkenflug (Demo Edit)", 17030, .032], ["Stahlregen", 5230, .078],
+  ["Ein ziemlich langer erfundener Titel (Schranz Edit)", 6011, .055], ["Leerlauf", 2270, .024], ["Schwarzstrom", 3890, .061], ["Kaltstart", 1480, .083]];
+const series = (total, share, wob, boost) => { const g = dates.map((_, i) => Math.max(0, (1 + Math.sin(i / 9 + wob) * .35 + ([5, 6].includes(new Date(dates[i]).getUTCDay()) ? .35 : 0)) * (.5 + rnd()) * (boost && i > 167 ? 2 : 1))); const sum = g.reduce((a, b) => a + b); let c = total * (1 - share); return g.map((x) => Math.round((c += x / sum * total * share))); };
+const tagNames = ["Schranz", "Hard Techno", "Techno", "Hardgroove", "Industrial Techno", "Peak Time", "Rave", "Edit", "Free Download", "Warehouse", "Hard", "Schranz Edit", "Acid", "Driving", "Remix", "Bunker", "Dark Techno", "160 BPM", "Hypnotic", "Hard Dance", "German Schranz", "Underground", "Festival", "DJ Tool", "Bootleg", "Raw Techno", "Rumble", "Loop Techno", "Uptempo", "Club", "Beispielcore", "Mustergroove", "Demostep", "Testwave", "Attrappe", "Hard Schranz", "Old School", "New Rave", "Tribal", "Mental"];
+const status = (l, h) => (l > 1 ? "above" : h < 1 ? "below" : "unclear");
+const tags = tagNames.map((tag, i) => { const tracks = Math.round(640 / (1 + i * .35) + 15 + rnd() * 12); let ratio = Math.exp((rnd() - .47) * 1.1); if (i === 0 || i === 2) ratio = 1.02; const w = 2.6 / Math.sqrt(tracks) + .03; const low = r1(ratio * Math.exp(-w)), high = r1(ratio * Math.exp(w));
+  return { tag, tracks, artists: Math.round(tracks * .55), ratio: r1(ratio), low, high, status: status(low, high), own_tracks: 0, niche: i > 29 && low > 1 }; });
+const by = Object.fromEntries(tags.map((t) => [t.tag, t]));
+const sets = [["Schranz", "Hard", "Techno", "Rave"], ["Schranz", "Hard Techno", "Club"], ["Schranz", "Edit", "Hard Techno", "Bootleg"], ["Schranz", "Industrial Techno"], ["Schranz", "Schranz Edit", "Rave"], ["Techno", "Club"], ["Schranz", "Hard Techno", "Warehouse"], ["Hard Techno", "Raw Techno"]];
+sets.flat().forEach((t) => by[t].own_tracks++);
+const good = tags.filter((t) => t.status === "above").map((t) => t.tag);
+const tracks = defs.map(([title, plays, rate], i) => { const p = series(plays, .35 + rnd() * .3, i, i === 0); const m = (k) => p.map((x) => Math.round(x * k));
+  const mistake = i === 0 ? { found: ["Hard", "Techno"], suggestion: "Hard Techno" } : null, bad = mistake?.found ?? [], add = [...(mistake ? [mistake.suggestion] : []), ...good.filter((g) => !sets[i].includes(g)).slice(i % 5, (i % 5) + 2)];
+  return { id: `demo:${i}`, title, url: url(`demo/track-${i}`), created: day(i * 9), seconds: 190 + i * 14, bpm: 156 + i, series: { plays: p, likes: m(rate), reposts: m(rate * .3), comments: m(rate * .22), downloads: m(rate * .18) }, tags: sets[i], bad, add, tip: [...sets[i].filter((x) => !bad.includes(x)), ...add], mistake,
+    hotspots: [[75, 9], [182, 5], [58, 4], [151, 3]].slice(0, 1 + ((i + 2) % 4)).map(([at, people]) => ({ at: at + i * 3, people })) }; });
+const f = ["Nordlicht", "Kellerkind", "Beispiel", "Phantom", "Quarz", "Attrappe", "Betonwerk", "Echo", "Muster", "Platzhalter", "Signal", "Testlauf"], k = ["Audio", "Records", "DJ Set", "Kollektiv", "Studio", "Events"];
+const supporters = f.map((n, i) => { const liked = tracks.filter(() => rnd() < .45).map((t) => t.id); if (!liked.length) liked.push(`demo:${i % 8}`); return { name: `${n} ${k[i % 6]}`, url: url(`demo-${i}`), followers: Math.round(61000 / (1 + i * .55)), liked, reposted: liked.filter(() => rnd() < .35), fresh: i === 3 }; });
+const followers = f.slice(0, 5).map((n, i) => ({ name: `${n} ${k[(i + 2) % 6]}`, url: url(`demo-f${i}`), followers: Math.round(42000 / (1 + i)), tracks: i % 3 }));
+const places = (names, top) => names.map((place, i) => { const people = Math.round(top / (1 + i * .6)); const sup = Math.round(people * .4); return { place, people, supporters: sup, followers: people - sup + Math.round(sup * .3) }; });
+const months = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"].map((month, i) => ({ month, tracks: [310, 342, 365, 401, 388, 176][i], bpm: [157, 158, 158, 160, 161, 161][i], edits: [22, 24, 25, 29, 31, 33][i] }));
+const near = (d) => ({ before: d[0], after: d[1], ratio: r1(d[1] / d[0]), others: d[2] });
+const perDay = (t, a, b) => (tracks[t].series.plays[b] - tracks[t].series.plays[a]) / (b - a), test = (t, at, to) => [r1(perDay(t, at - 28, at)), r1(perDay(t, at, to))];
+export default { demo: true, updated: "2026-12-28T15:20:00", artist: "Demo Artist", limit: 5000, dates, followers_series: series(1284, .4, 2), tracks, supporters, ready_from: null, scene_enabled: true, recent_days: 60, followers, followers_read: 1284,
+  scene: { tracks: 3000, artists: 1200, coverage: 100, scanned_at: "2026-12-28T12:00:00" }, tags,
+  combos: [["Hard Techno", "Warehouse", 38, 2.1, 1.5, 2.9, 1], ["Schranz Edit", "Bootleg", 24, 1.9, 1.3, 2.7, 0], ["Hardgroove", "Rumble", 21, 1.8, 1.2, 2.6, 0]].map(([a, b, tracks, ratio, low, high, own]) => ({ tags: [a, b], tracks, ratio, low, high, own_tracks: own })),
+  trends: [["Hardgroove", 5.1, 14.2], ["Schranz Edit", 8.3, 13.9], ["New Rave", 2.2, 5.4], ["Industrial Techno", 12.7, 7.9], ["Peak Time", 9.8, 3.4]].map(([tag, earlier, recent]) => ({ tag, earlier, recent, status: recent > earlier ? "rising" : "falling" })), months,
+  templates: [["Beispielband - Mustersong", 7], ["Demo Act - Platzhalter", 5], ["Testgruppe - Refrain", 4], ["Attrappe - Hookline", 3]].map(([song, artists]) => ({ song, artists })),
+  peers: { artists: 160, top_artists: 40, features: [["tag_count", 14, 9, 1], ["minutes", 4.2, 4.6, 0], ["free_download", 55, 38, 0]].map(([feature, top, rest, d]) => ({ feature, top, rest, clear: !!d })), tags: [["Hard Techno", 62, 31, 1], ["Warehouse", 24, 12, 0]].map(([feature, top, rest, d]) => ({ feature, top, rest, clear: !!d })),
+    weekdays: [.8, .9, 1, 1.1, 1.6, 1.2, .7].map((ratio, i) => ({ weekday: i, ratio, status: i === 4 ? "above" : "unclear" })) },
+  changes: [{ track: "demo:0", at: day(167), added: ["Warehouse", "Rave"], removed: ["Club"], days: 12, final: false, ...near([...test(0, 167, 179), 1.1]), status: "above" }, { track: "demo:3", at: day(120), added: ["Industrial Techno"], removed: [], days: 28, final: true, ...near([...test(3, 120, 148), 1.05]), status: "unclear" }, { track: "demo:1", at: day(176), added: ["Hard Techno"], removed: ["Techno"], days: 3, final: false, before: test(1, 176, 179)[0], after: null, ratio: null, others: null, status: "waiting" }],
+  cities: places(["Musterstadt", "Beispielhausen", "Demoburg", "Testheim", "Neu-Attrappe", "Quarzfurt"], 34), countries: places(["Demoland", "Testland", "Musterien", "Beispielreich"], 410), place_sample: { people: 1300, city: 210, country: 206 + 420 },
+  playlists: [["Demo Schranz Selection", 830, 64, 81, "2026-12-20", 1], ["Hard Beispiel Weekly", 610, 120, 74, "2026-12-26", 0], ["Bunker Musterliste", 210, 40, 45, "2026-11-20", 0], ["Attrappen Rave", 160, 55, 38, "2026-10-02", 0]].map(([title, likes, tracks, fit, updated, own], i) => ({ title, url: url(`demo/sets/${i}`), likes, tracks, fit, updated, own_tracks: own })) };

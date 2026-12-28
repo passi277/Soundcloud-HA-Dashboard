@@ -11,6 +11,7 @@ from homeassistant.helpers.typing import ConfigType
 from .api import LikesBudget, RadarClient, TokenManager
 from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
+from .page import async_hide_panel, async_setup_page, async_show_panel
 from .playlist_coordinator import PlaylistsCoordinator
 from .scene_coordinator import SceneCoordinator
 from .services import async_setup_services
@@ -21,8 +22,9 @@ PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the actions."""
+    """Set up the actions and the files of the page."""
     async_setup_services(hass)
+    await async_setup_page(hass)
     return True
 
 
@@ -69,6 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     entry.runtime_data = TrackRadarData(client, counters, supporters, scene, playlists)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_show_panel(hass)
     # Reading all lists takes a while and must not delay or break the counters.
     entry.async_create_background_task(
         hass, supporters.async_refresh(), "track_radar supporters"
@@ -86,7 +89,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
 
 async def async_unload_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    async_hide_panel(hass, entry.entry_id)
+    return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:

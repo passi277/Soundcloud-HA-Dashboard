@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -107,6 +107,7 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self._misses: dict[str, int] = {}
         self._history_store = history_store
         self.history = TagHistory(history)
+        self.updated_at: datetime | None = None
 
     async def _async_update_data(self) -> CountersData:
         user_urn = self.config_entry.data[CONF_USER_URN]
@@ -145,6 +146,7 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
             tracks.values(), dt_util.utcnow()
         ) and self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
             await self._history_store.async_save(self.history.as_dict())
+        self.updated_at = dt_util.utcnow()
         return CountersData(profile, tracks, len(excluded), page.complete)
 
     async def _async_sync_devices(
