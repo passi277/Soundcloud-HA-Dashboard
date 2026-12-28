@@ -4,9 +4,10 @@ import json
 
 import pytest
 
-from custom_components.track_radar.api import Account
+from custom_components.track_radar.api import Account, Track
 from custom_components.track_radar.const import DOMAIN
 from custom_components.track_radar.page import async_page_data
+from custom_components.track_radar.styles import find_styles, named_styles
 from custom_components.track_radar.supporters import best_supporters, merge
 from custom_components.track_radar.tag_advice import advise, plan_tags, style_choices
 from homeassistant.util import dt as dt_util
@@ -104,6 +105,45 @@ def test_sets_have_their_own_tags(report):
     (advice,) = advise(report, [own(["Schranz"])], {own([]).urn: "set"})
     assert advice["kind"] == "set"
     assert {"DJ Set", "Podcast"} & {tag["tag"] for tag in advice["tags"]}
+
+
+def test_the_title_decides_the_style(report):
+    """The scene was found by searching for Schranz, so Schranz is everywhere."""
+    settings = {"settings": [["schranz"]]}
+    present = track(1, title="HARDTRANCE SET | Demo", bpm=None)
+    present["tag_list"] = "Trance hardtrance bounce 155bpm 170bpm"
+    present["genre"] = None
+    upload = Track.from_api(present)
+    (advice,) = advise(report | settings, [upload], {upload.urn: "set"})
+    tags = [tag["tag"] for tag in advice["tags"]]
+    assert tags[0] == "hardtrance"
+    assert {"Trance", "bounce"} <= set(tags)
+    assert not any("schranz" in tag.casefold() for tag in tags)
+    assert not any("techno" in tag.casefold() for tag in tags)
+    assert advice["style"] == "Hard Trance"
+
+    # A planned upload gets the style as a tag.
+    plan = plan_tags(report | settings, title="Demo Hardtrance Set", kind="set")
+    assert plan["best"][0]["tag"] == "Hard Trance"
+    assert plan["best"][0]["reason"] == "title"
+    assert not any("Techno" in tag for tag in names(plan))
+    # Without a style in the title the tags decide, and Schranz is no gap.
+    plan = plan_tags(report | settings, title="Demo", tags="Psytrance")
+    assert not {"Schranz", "Techno", "Hard Techno"} & set(names(plan))
+    plan = plan_tags(report | settings, title="Demo Schranz Set", kind="set")
+    assert "Schranz" in names(plan)
+    assert plan["style"] is None
+
+
+def test_styles_in_words():
+    assert find_styles("Hardtechno & Trance") == {
+        "techno": "Hard Techno",
+        "trance": "Trance",
+    }
+    assert find_styles("The Entrance") == {}
+    # "House" in a title is often no style.
+    assert named_styles("House Party", ["Schranz"]) == {"techno": "Schranz"}
+    assert named_styles("House Party", ["Tech House"]) == {"house": "House"}
 
 
 def test_too_little_data():

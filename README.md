@@ -49,6 +49,9 @@ den ersten 25 Zeilen der Sensoren.
 - **5 beste Tags** (unter Tags → Tipps und bei jedem Track und Set): Edits/Remixe und
   Originale werden getrennt ausgewertet, Sets nur mit anderen Sets verglichen. Was ein Track
   ist, liest die Integration aus dem Titel; du kannst es umstellen, das wird gemerkt.
+- **Der Stil kommt aus dem Titel,** sonst aus den Tags: Ein Hard-Trance-Set bekommt keine
+  Schranz- oder Techno-Tags. Sucht der Szene-Radar nicht nach diesem Stil, steht das dabei,
+  denn die Daten dazu sind dünn.
 - **Tags → Upload** schlägt die 5 besten Tags für einen geplanten Track vor: aus Titel, Art,
   BPM, Free Download und Klang. Eigene Ideen werden mitgeprüft, dazu kommt der beste
   Wochentag. Die Eingabe geht nur an dein Home Assistant und wird nicht gespeichert.

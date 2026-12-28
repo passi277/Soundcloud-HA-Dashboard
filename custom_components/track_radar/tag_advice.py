@@ -22,6 +22,7 @@ from .scene import (
     tag_key,
     track_tags,
 )
+from .styles import find_styles, named_styles
 
 # Most tracks of the scene have about this many tags.
 BEST_TAGS = 5
@@ -31,6 +32,10 @@ MIN_FIT = 0.1
 # What an own tag counts at least, with and without data about it.
 OWN_FIT = 0.75
 UNPROVEN = 0.25
+# The style in the title comes first, whatever the numbers say.
+TITLE_STYLE = 10.0
+# The scene knows little about a style it was not searched for, the artist does.
+OWN_FOREIGN = 5.0
 # No single number may outweigh everything else.
 MAX_RATIO = 2.5
 MAX_LIFT = 2.0
@@ -107,6 +112,24 @@ def _is_true(key: str, what: Traits) -> bool:
     return True
 
 
+def _may_stay(key: str, what: Traits) -> bool:
+    """Return whether a present tag can be true. A set may have several tempos."""
+    if what.kind == SET and what.bpm is None and _TEMPO_TAG.search(key):
+        return True
+    return _is_true(key, what)
+
+
+def missing_style(report: dict[str, Any] | None, styles: dict[str, str]) -> str | None:
+    """Return the style of an upload when the scene was not searched for it."""
+    settings = (report or {}).get("settings")
+    if not settings or not styles:
+        return None
+    searched = {family for term in settings[0] for family in find_styles(term)}
+    if not searched or searched & styles.keys():
+        return None
+    return next(iter(styles.values()))
+
+
 def _rows(report: dict[str, Any] | None, kind: str) -> dict[str, dict[str, Any]]:
     """Return the tags of the scene by key, as they do for this kind."""
     if not report:
@@ -125,13 +148,26 @@ def _rows(report: dict[str, Any] | None, kind: str) -> dict[str, dict[str, Any]]
     return rows
 
 
+def _plain(tag: str) -> str:
+    """Return what two spellings of the same tag have in common."""
+    return re.sub(r"[\s-]", "", tag_key(tag))
+
+
 def _suggest(
-    track: Track, known: dict[str, dict[str, Any]], what: Traits
+    track: Track,
+    known: dict[str, dict[str, Any]],
+    what: Traits,
+    report: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Pick the best tags. Few tags are usual in the scene, so each must count."""
     present = track_tags(track)
     mistakes = split_tags(track, known)
     split = {tag_key(tag) for mistake in mistakes for tag in mistake["found"]}
+    # The scene is found by searching for a style, so that style is next to every
+    # other tag there. Only the upload itself can tell whether it fits.
+    styles = named_styles(track.title, present.values())
+    from_title = {_plain(name) for name in find_styles(track.title).values()}
+    foreign = missing_style(report, styles)
     context = [known[key]["with"] for key in present if key in known]
 
     def fits(key: str) -> float:
@@ -139,6 +175,13 @@ def _suggest(
         if not context:
             return known[key]["share"]
         return mean(tags.get(key, 0.0) for tags in context)
+
+    def other_style(key: str) -> bool:
+        families = find_styles(key)
+        return bool(styles and families) and not families.keys() & styles.keys()
+
+    def same_style(key: str) -> bool:
+        return bool(find_styles(key).keys() & styles.keys())
 
     def weight(key: str) -> float:
         # A tag that everybody has must not push out one that runs better.
@@ -174,21 +217,42 @@ def _suggest(
         if (key := tag_key(tag)) in taken:
             continue
         taken.add(key)
-        if key not in known:
-            if _is_true(key, what):
-                found.append((UNPROVEN, entry(key, tag, "keep_unproven")))
-        elif known[key]["status"] == BELOW:
+        runs_badly = known.get(key, {}).get("status") == BELOW
+        if _plain(key) in from_title and (foreign or not runs_badly):
+            found.append((TITLE_STYLE, entry(key, tag, "keep")))
+        elif key not in known:
+            if _may_stay(key, what):
+                sure = foreign and not other_style(key) and not _TEMPO_TAG.search(key)
+                score = OWN_FOREIGN if sure else UNPROVEN
+                found.append((score, entry(key, tag, "keep_unproven")))
+        elif runs_badly and not (foreign and same_style(key)):
             review.append(entry(key, tag, "below"))
-        elif _is_true(key, what):
+        elif other_style(key):
+            found.append((UNPROVEN, entry(key, tag, "keep")))
+        elif _may_stay(key, what):
             # The artist knows the track, so the own tags are worth more.
             score = max(OWN_FIT, weight(key)) * quality(key)
+            if foreign:
+                score += OWN_FOREIGN
             found.append((score, entry(key, tag, "keep")))
+    for family, name in styles.items():
+        key = tag_key(name)
+        if _plain(key) not in from_title or _plain(key) in {_plain(k) for k in taken}:
+            continue
+        # Take the spelling that is more common in the scene.
+        spellings = [k for k in known if _plain(k) == _plain(key)]
+        key = max(spellings, key=lambda k: known[k]["tracks"], default=key)
+        if known.get(key, {}).get("status") != BELOW or foreign == styles[family]:
+            taken.add(key)
+            tag = known[key]["tag"] if key in known else name
+            found.append((TITLE_STYLE, entry(key, tag, "title")))
     for key, row in known.items():
         if (
             key in taken
             or key in present
             or row["status"] == BELOW
             or not _is_true(key, what)
+            or other_style(key)
             or (context and fits(key) < MIN_FIT)
         ):
             continue
@@ -205,12 +269,13 @@ def _suggest(
     # Two spellings of the same tag would waste one of the few places.
     best: dict[str, dict[str, Any]] = {}
     for _, row in sorted(found, key=lambda item: -item[0]):
-        best.setdefault(re.sub(r"[\s-]", "", tag_key(row["tag"])), row)
+        best.setdefault(_plain(row["tag"]), row)
     tags = list(best.values())[:BEST_TAGS]
     return {
         "track": track.title,
         "url": track.permalink_url,
         "kind": what.kind,
+        "style": foreign,
         "tags": tags,
         "review": review,
         "mistakes": mistakes,
@@ -230,7 +295,7 @@ def advise(
     result = []
     for track in sorted(tracks, key=lambda track: track.title.casefold()):
         what = traits(track, (kinds or {}).get(track.urn))
-        result.append(_suggest(track, _rows(report, what.kind), what))
+        result.append(_suggest(track, _rows(report, what.kind), what, report))
     return result
 
 
@@ -287,11 +352,12 @@ def plan_tags(
     if free is not None:
         what = replace(what, free=free)
     known = _rows(report, what.kind)
-    advice = _suggest(track, known, what)
+    advice = _suggest(track, known, what, report)
     split = {tag for mistake in advice["mistakes"] for tag in mistake["found"]}
     return {
         "kind": what.kind,
         "free": what.free,
+        "style": advice["style"],
         "enough_data": bool(known),
         "best": advice["tags"],
         "tags": [
@@ -301,7 +367,7 @@ def plan_tags(
                 "ratio": known[key]["ratio"] if key in known else None,
                 "tracks": known[key]["tracks"] if key in known else None,
                 "split": tag in split,
-                "wrong": not _is_true(key, what),
+                "wrong": not _may_stay(key, what),
             }
             for key, tag in typed.items()
         ],

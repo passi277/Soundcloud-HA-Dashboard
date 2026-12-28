@@ -319,6 +319,7 @@ def _advice(
     known = report and (report["sets"]["tags"] if kind == SET else report["tags"])
     return {
         "kind": advice["kind"],
+        "style": advice["style"],
         "bad": [tag for m in mistakes for tag in m["found"]]
         + [row["tag"] for row in advice["review"]],
         "add": [
