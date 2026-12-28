@@ -34,6 +34,7 @@ from .const import (
     LOGGER,
 )
 from .counter_log import CounterLog
+from .releases import ReleaseLog
 from .selection import is_selected
 from .tag_history import TagHistory
 
@@ -99,6 +100,8 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         history: dict[str, Any] | None,
         sets_store: Store[dict[str, Any]],
         sets: dict[str, Any] | None,
+        releases_store: Store[dict[str, Any]],
+        releases: dict[str, Any] | None,
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -118,6 +121,8 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self.history = TagHistory(history)
         self._sets_store = sets_store
         self.sets_log = CounterLog(sets)
+        self._releases_store = releases_store
+        self.releases = ReleaseLog(releases)
         self.updated_at: datetime | None = None
 
     async def _async_update_data(self) -> CountersData:
@@ -156,11 +161,13 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self.sets_log.record(
             sets.values(), dt_util.now().date(), complete=page.complete
         )
+        self.releases.record(page.tracks, dt_util.utcnow(), complete=page.complete)
         # Write nothing once the entry was removed.
         if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
             if changed:
                 await self._history_store.async_save(self.history.as_dict())
             await self._sets_store.async_save(self.sets_log.as_dict())
+            await self._releases_store.async_save(self.releases.as_dict())
         self.updated_at = dt_util.utcnow()
         return CountersData(profile, tracks, sets, page.complete)
 

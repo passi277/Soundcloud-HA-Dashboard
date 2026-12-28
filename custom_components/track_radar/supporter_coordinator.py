@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import timedelta
+import asyncio
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -58,6 +60,13 @@ COMMENTS = "comments"
 FOLLOWERS = "followers"
 # Accounts to look up per update, because their names are not stored.
 MAX_LOOKUPS = 100
+
+# The sets are read once a day, however often Home Assistant restarts.
+SETS_EVERY = timedelta(days=1)
+# Read them together with the tracks when they are due soon anyway.
+SETS_EARLY = timedelta(hours=4)
+# Wait this long when a second look did not help.
+RETRY_RECHECK = timedelta(hours=3)
 KINDS = (LIKES, REPOSTS, COMMENTS)
 
 
@@ -78,7 +87,8 @@ class SupportersData:
     followers_read: int
     places: dict[str, Any]
     # The same for the sets, which only the page shows.
-    set_supporters: list[Supporter]
+    # Unknown until the sets were read once since the start.
+    set_supporters: list[Supporter] | None
     set_hotspots: dict[str, list[Hotspot]]
 
 
@@ -119,6 +129,17 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._seen = SeenAccounts(stored.get("accounts"))
         self.presence = PresenceLog(stored.get("presence"))
         self.people: dict[str, Person] = {}
+        read_at = stored.get("sets_read")
+        self._sets_read = datetime.fromisoformat(read_at) if read_at else None
+        self._sets_loaded = False
+        # Positions and numbers only, so that they survive a restart.
+        self._set_hotspots: dict[str, list[Hotspot]] = {
+            urn: [Hotspot(**spot) for spot in spots]
+            for urn, spots in stored.get("set_hotspots", {}).items()
+        }
+        self._lock = asyncio.Lock()
+        self._cancel_recheck: CALLBACK_TYPE | None = None
+        self._closed = False
         self._accounts: dict[tuple[str, str], Listing[Account]] = {}
         self._comments: dict[str, Listing[CommentMark]] = {}
         self._followers: Listing[Account] | None = None
@@ -131,17 +152,34 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._retention: int = options.get(CONF_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
 
     async def _async_update_data(self) -> SupportersData:
+        async with self._lock:
+            return await self._async_update_lists()
+
+    def _sets_due(self) -> datetime:
+        """Return when to read the sets again."""
+        now = dt_util.utcnow()
+        # A time in the future comes from a wrong clock.
+        if self._sets_read is None or self._sets_read > now:
+            return now
+        return self._sets_read + SETS_EVERY
+
+    async def _async_update_lists(self) -> SupportersData:
+        sets = self._counters.data.sets
+        with_sets = self._sets_due() - dt_util.utcnow() <= SETS_EARLY
         # The tracks come first in case the budget for likes runs out.
-        uploads = {**self._counters.data.tracks, **self._counters.data.sets}
+        uploads = {**self._counters.data.tracks, **sets}
+        wanted = [t for urn, t in uploads.items() if with_sets or urn not in sets]
         before = self._known_accounts()
         # Forget accounts of tracks that are gone.
         self._accounts = {k: v for k, v in self._accounts.items() if k[0] in uploads}
         self._comments = {k: v for k, v in self._comments.items() if k in uploads}
         self.presence.forget(uploads, dt_util.utcnow(), self._retention)
         try:
-            read, failed = await self._async_read_lists(list(uploads.values()))
+            read, failed = await self._async_read_lists(wanted)
             await self._async_read_followers()
             await self._async_look_up_people(before)
+            if with_sets:
+                self._note_sets_read(read)
             return self._evaluate(read, failed)
         except AuthError as err:
             raise ConfigEntryAuthFailed(
@@ -152,51 +190,163 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             # once the entry was removed.
             if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
                 await self._store.async_save(self._as_dict())
+                self._schedule_recheck()
+
+    def _note_sets_read(self, read: set[tuple[str, str]]) -> None:
+        sets = self._counters.data.sets
+        if sets and not any(urn in sets for urn, _ in read):
+            # Nothing arrived, so try again soon and not only tomorrow.
+            return
+        self._sets_read = dt_util.utcnow()
+        self._sets_loaded = True
+        own_urn = self._counters.data.profile.urn
+        self._set_hotspots = {
+            urn: spots
+            for urn in self._counters.data.sets
+            if (listing := self._comments.get(urn))
+            and (spots := find_hotspots(listing.items, ignore_urn=own_urn))
+        }
+
+    def _set_supporters(self) -> list[Supporter] | None:
+        if not self._sets_loaded:
+            return None
+        sets = self._counters.data.sets
+        found = merge(
+            {k: v.items for k, v in self._accounts.items() if k[0] in sets},
+            self._counters.data.profile.urn,
+            self._excluded,
+        )
+        return well_known(found.values(), self.threshold)
+
+    @callback
+    def async_close(self) -> None:
+        """Stop looking between two updates."""
+        self._closed = True
+        self._stop_timer()
+
+    @callback
+    def _stop_timer(self) -> None:
+        if self._cancel_recheck:
+            self._cancel_recheck()
+            self._cancel_recheck = None
+
+    def _schedule_recheck(self, at_least: timedelta = timedelta(minutes=1)) -> None:
+        """Look again when missing entries can be confirmed or the sets are due."""
+        self._stop_timer()
+        if self._closed:
+            return
+        due = [*self.presence.unconfirmed().values()]
+        if self._counters.data.sets:
+            due.append(self._sets_due())
+        if due:
+            delay = max(min(due) - dt_util.utcnow(), at_least)
+            self._cancel_recheck = async_call_later(
+                self.hass, delay, self._async_recheck
+            )
+
+    async def _async_recheck(self, _now: datetime) -> None:
+        """Read only the sets and the lists with missing entries.
+
+        This does not touch the numbers of the sensors, which follow the daily
+        update.
+        """
+        self._cancel_recheck = None
+        async with self._lock:
+            now = dt_util.utcnow()
+            sets = self._counters.data.sets
+            uploads = {**self._counters.data.tracks, **sets}
+            before = self._known_accounts()
+            with_sets = self._sets_due() <= now
+            missing = self.presence.unconfirmed()
+            suspects = [key for key, due in missing.items() if due <= now]
+            keys = [
+                (uploads[urn], kind)
+                for kind, urn in suspects
+                if urn in uploads and not (with_sets and urn in sets)
+            ]
+            if with_sets:
+                keys += [(track, kind) for track in sets.values() for kind in KINDS]
+            try:
+                if (FOLLOWERS, None) in suspects:
+                    await self._async_read_followers()
+                read, _, _ = await self._async_read_keys(keys)
+                await self._async_look_up_people(before)
+            except AuthError:
+                # The next update of the counters asks for new credentials.
+                LOGGER.debug("Second look failed: credentials rejected")
+            else:
+                if with_sets:
+                    self._note_sets_read(read)
+            if self.data:
+                self.data = replace(
+                    self.data,
+                    set_supporters=self._set_supporters(),
+                    set_hotspots=self._set_hotspots,
+                )
+            # Write nothing once the entry was removed.
+            if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
+                await self._store.async_save(self._as_dict())
+                self._schedule_recheck(RETRY_RECHECK)
 
     def _as_dict(self) -> dict[str, Any]:
         return {
             "accounts": self._seen.as_dict(),
             "likes_requests": self._client.likes_budget.used,
             "presence": self.presence.as_dict(),
+            "sets_read": self._sets_read.isoformat() if self._sets_read else None,
+            "set_hotspots": {
+                urn: [asdict(spot) for spot in spots]
+                for urn, spots in self._set_hotspots.items()
+            },
         }
 
     async def _async_read_lists(
         self, tracks: list[Track]
     ) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
-        """Read all lists. One failing list does not stop the others."""
+        """Read all lists of some uploads."""
+        read, failed, error = await self._async_read_keys(
+            [(track, kind) for track in tracks for kind in KINDS]
+        )
+        # The sensors only know the tracks, so a set alone is not enough for them.
+        own = self._counters.data.tracks or self._counters.data.sets
+        if error is not None and not any(urn in own for urn, _ in read):
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(error)},
+                retry_after=getattr(error, "retry_after", None),
+            ) from error
+        return read, failed
+
+    async def _async_read_keys(
+        self, keys: list[tuple[Track, str]]
+    ) -> tuple[set[tuple[str, str]], set[tuple[str, str]], ApiError | None]:
+        """Read some lists. One failing list does not stop the others."""
         read: set[tuple[str, str]] = set()
         failed: set[tuple[str, str]] = set()
         stopped: dict[str, ApiError] = {}
         error: ApiError | None = None
-        for track in tracks:
-            for kind in KINDS:
-                key = (track.urn, kind)
-                if kind in stopped:
-                    failed.add(key)
-                    continue
-                try:
-                    await self._async_read_list(track, kind)
-                except AuthError:
-                    raise
-                except (LikesBudgetError, RateLimitedError) as err:
-                    # No point in asking for more lists of this kind now.
-                    stopped[kind] = error = err
-                    failed.add(key)
-                except ApiError as err:
-                    error = err
-                    failed.add(key)
-                else:
-                    read.add(key)
+        for track, kind in keys:
+            key = (track.urn, kind)
+            if kind in stopped:
+                failed.add(key)
+                continue
+            try:
+                await self._async_read_list(track, kind)
+            except AuthError:
+                raise
+            except (LikesBudgetError, RateLimitedError) as err:
+                # No point in asking for more lists of this kind now.
+                stopped[kind] = error = err
+                failed.add(key)
+            except ApiError as err:
+                error = err
+                failed.add(key)
+            else:
+                read.add(key)
         if error is not None:
             LOGGER.debug("%d of %d lists failed", len(failed), len(failed) + len(read))
-            if not read:
-                raise UpdateFailed(
-                    translation_domain=DOMAIN,
-                    translation_key="update_failed",
-                    translation_placeholders={"error": str(error)},
-                    retry_after=getattr(error, "retry_after", None),
-                ) from error
-        return read, failed
+        return read, failed, error
 
     async def _async_read_followers(self) -> None:
         """Read the followers, or keep the last list when that fails."""
@@ -245,7 +395,20 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 track_urn,
                 [entry for entry in entries if entry.user_urn != own_urn],
                 dt_util.utcnow(),
+                # All entries of a track that was just released are new.
+                from_start=track_urn is not None
+                and self.presence.since is not None
+                and self._counters.releases.appeared_after(
+                    track_urn, datetime.fromisoformat(self.presence.since)
+                ),
             )
+
+    def everyone(self) -> dict[str, Person]:
+        """Return all accounts that are known right now, by their URN."""
+        return {
+            urn: Person(account, False)
+            for urn, account in self._known_accounts().items()
+        } | self.people
 
     def _known_accounts(self) -> dict[str, Account]:
         lists = [*self._accounts.values()]
@@ -327,14 +490,9 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             own_urn,
             self._excluded,
         )
-        set_supporters = merge(
-            {k: v.items for k, v in self._accounts.items() if k[0] not in tracks},
-            own_urn,
-            self._excluded,
-        )
         hotspots = {
             urn: spots
-            for urn, listing in self._comments.items()
+            for urn, listing in comments.items()
             if (spots := find_hotspots(listing.items, ignore_urn=own_urn))
         }
         known = well_known(supporters.values(), self.threshold)
@@ -368,9 +526,9 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 if s.new_since and (today - s.new_since).days < NEW_DAYS
             ],
             new=new,
-            hotspots={k: v for k, v in hotspots.items() if k in tracks},
-            set_supporters=well_known(set_supporters.values(), self.threshold),
-            set_hotspots={k: v for k, v in hotspots.items() if k not in tracks},
+            hotspots=hotspots,
+            set_supporters=self._set_supporters(),
+            set_hotspots=self._set_hotspots,
             incomplete=gaps + len(failed),
             known_followers=None
             if self._followers is None

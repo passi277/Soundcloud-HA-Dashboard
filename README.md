@@ -36,11 +36,20 @@ den ersten 25 Zeilen der Sensoren.
 - **Sets** sind alle Uploads, die wegen Länge oder Titel nicht als Track zählen. Sie
   haben keine Entitäten und fließen nicht in Sensoren, Ereignisse oder Tag-Auswertung ein.
   Ihren Verlauf (ein Wert pro Tag) speichert die Integration selbst.
-- **Entfernt** (unter Reichweite und bei jedem Track und Set) zeigt zurückgenommene Likes
-  und Reposts, gelöschte Kommentare und verlorene Follower. Verglichen wird einmal am Tag.
-  Bestätigt ist ein Eintrag erst, wenn er mindestens 12 Stunden später immer noch fehlt.
-  Lückenhafte Listen werden nicht verglichen, wer zurückkommt, verschwindet wieder. Was vor
-  der ersten Messung entfernt wurde, ist nicht erkennbar.
+- **Neu/Weg** (unter Reichweite und bei jedem Track und Set) zeigt neue Likes, Reposts,
+  Kommentare und Follower, zurückgenommene und was unterm Strich bleibt. Verglichen wird
+  einmal am Tag. Fehlt ein Eintrag, liest die Integration nur diese Liste nach 12 Stunden
+  noch einmal; erst dann gilt er als entfernt. Lückenhafte Listen werden nicht verglichen,
+  wer zurückkommt, zählt nicht als neu. Was vor der ersten Messung geschah, ist nicht
+  erkennbar.
+- **Releases im Vergleich** (unter Tracks und Sets) zeigt Plays, Likes und Reposts nach
+  1, 7 und 30 Tagen neben dem Median deiner früheren Releases. Das geht nur für Uploads,
+  die nach der Installation erscheinen, und bewertet wird erst ab drei früheren Releases.
+  Das Alter zählt ab dem Moment, in dem ein Upload öffentlich auftaucht.
+- **Tags → Upload** prüft geplante Tags vor dem Upload: Tag-Fehler, bessere Tags aus der
+  Szene und der beste Wochentag. Die Eingabe wird nicht gespeichert und nicht verschickt.
+- Die Listen der Sets werden einmal am Tag gelesen, auch wenn Home Assistant öfter neu
+  startet. Bis dahin fehlen nach einem Neustart die Namen bei den Sets.
 - „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
   aufgeht. Namen von Unterstützern und Followern sind nur auf Wunsch dabei. Den Knopf gibt
   es nur in breiten Fenstern.

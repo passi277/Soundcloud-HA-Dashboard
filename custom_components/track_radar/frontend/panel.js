@@ -34,7 +34,7 @@ class TrackRadarPanel extends HTMLElement {
     catch (err) { if (!this._page && this._started) this._message(err?.code === "not_loaded" ? (de ? "Track Radar startet noch. Die Seite versucht es gleich wieder." : "Track Radar is still starting. The page will try again.") : de ? "Die Daten konnten nicht geladen werden. Die Seite versucht es gleich wieder." : "The data could not be loaded. The page will try again."); if (this._started && !this._page) setTimeout(() => this._started && this._load(), 10000); return; }
     if (!this._started) return; this._message(null);
     if (this._page) this._page.update(data);
-    else this._page = mount(this.shadowRoot, { data, lang: de ? "de" : "en", source: async () => ({ css: this._css, code: await file("app.js") }), onMenu: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })), onProfile: (id) => { this._entry = id; this._load(); } });
+    else this._page = mount(this.shadowRoot, { data, lang: de ? "de" : "en", source: async () => ({ css: this._css, code: await file("app.js") }), onMenu: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })), onCheck: (tags) => this._hass.callWS({ type: "track_radar/check", tags, ...(this._entry ? { entry_id: this._entry } : {}) }), onProfile: (id) => { this._entry = id; this._load(); } });
   }
 }
 if (!customElements.get("track-radar-panel")) customElements.define("track-radar-panel", TrackRadarPanel);

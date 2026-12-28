@@ -57,6 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     )
     history_store = _store(hass, entry.entry_id, "history")
     sets_store = _store(hass, entry.entry_id, "sets")
+    releases_store = _store(hass, entry.entry_id, "releases")
     counters = CountersCoordinator(
         hass,
         entry,
@@ -65,6 +66,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         await history_store.async_load(),
         sets_store,
         await sets_store.async_load(),
+        releases_store,
+        await releases_store.async_load(),
     )
     await counters.async_config_entry_first_refresh()
     supporters = SupportersCoordinator(
@@ -79,6 +82,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_show_panel(hass)
+    entry.async_on_unload(supporters.async_close)
     # Reading all lists takes a while and must not delay or break the counters.
     entry.async_create_background_task(
         hass, supporters.async_refresh(), "track_radar supporters"
@@ -104,7 +108,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:
     """Delete everything that was stored for the entry."""
-    for name in ("token", "supporters", "scene", "history", "sets"):
+    for name in ("token", "supporters", "scene", "history", "sets", "releases"):
         await _store(hass, entry.entry_id, name).async_remove()
 
 

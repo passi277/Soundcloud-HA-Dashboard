@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from statistics import mean
 from typing import Any
 
-from .api import Track
+from .api import Track, parse_tag_list
 from .scene import ABOVE, BELOW, TOO_FEW, tag_key, track_tags
 
 MIN_TAGS = 8
@@ -135,6 +135,60 @@ def advise(
         _suggest(track, known)
         for track in sorted(tracks, key=lambda track: track.title.casefold())
     ]
+
+
+def check_tags(report: dict[str, Any], text: str) -> dict[str, Any]:
+    """Judge tags that are only planned.
+
+    The text is a list with commas, or written like in the tag field.
+    """
+    parts = text.replace("\n", ",")
+    planned = (
+        [part.strip().strip('"') for part in parts.split(",")]
+        if "," in parts
+        else parse_tag_list(parts)
+    )
+    tags = {}
+    for tag in planned:
+        if key := tag_key(name := tag.strip().lstrip("#").strip()):
+            tags.setdefault(key, name)
+    track = Track(
+        urn="",
+        title="",
+        permalink_url=None,
+        created_at=None,
+        duration_ms=None,
+        bpm=None,
+        genre=None,
+        tags=tuple(tags.values()),
+        plays=None,
+        likes=None,
+        reposts=None,
+        comments=None,
+        downloads=None,
+    )
+    known = {row["key"]: row for row in report["tags"]}
+    advice = _suggest(track, known)
+    split = {tag for mistake in advice["mistakes"] for tag in mistake["found"]}
+    return {
+        "tags": [
+            {
+                "tag": tag,
+                "status": known[key]["status"] if key in known else TOO_FEW,
+                "ratio": known[key]["ratio"] if key in known else None,
+                "tracks": known[key]["tracks"] if key in known else None,
+                "split": tag in split,
+            }
+            for key, tag in tags.items()
+        ],
+        "add": [
+            {"tag": row["tag"], "ratio": row["ratio"], "status": row["status"]}
+            for row in advice["tags"]
+            if not row["reason"].startswith("keep")
+        ],
+        "tip": [row["tag"] for row in advice["tags"]],
+        "mistakes": advice["mistakes"],
+    }
 
 
 def combo_table(

@@ -6,6 +6,7 @@ connection of a logged-in administrator and is never written to disk.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -23,17 +24,20 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, LOGGER
 from .counter_log import COUNTERS
 from .scene import DIFFERENT, niches
-from .tag_advice import advise, combo_table, tag_table
+from .tag_advice import advise, check_tags, combo_table, tag_table
 
 if TYPE_CHECKING:
     from .api import Track
     from .coordinator import TrackRadarConfigEntry
     from .hotspots import Hotspot
+    from .removals import Addition, Removal
     from .supporters import Supporter
 
 PANEL_PATH = "track-radar"
 FILES = Path(__file__).parent / "frontend"
 HISTORY = timedelta(days=400)
+# The page shows the latest new entries by name, and numbers for all of them.
+MAX_NEW = 500
 
 
 async def async_setup_page(hass: HomeAssistant) -> None:
@@ -44,6 +48,7 @@ async def async_setup_page(hass: HomeAssistant) -> None:
         [StaticPathConfig(f"/{DOMAIN}/{version}", str(FILES), True)]
     )
     websocket_api.async_register_command(hass, ws_page)
+    websocket_api.async_register_command(hass, ws_check)
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
@@ -110,6 +115,29 @@ async def ws_page(
     result = await async_page_data(hass, entry)
     result["profiles"] = [{"id": e.entry_id, "name": e.title} for e in entries]
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/check",
+        vol.Required("tags"): vol.All(str, vol.Length(max=1000)),
+        vol.Optional("entry_id"): str,
+    }
+)
+@callback
+def ws_check(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Judge the tags of a track before its upload. Nothing is stored."""
+    wanted = msg.get("entry_id")
+    entry = next((e for e in _loaded(hass) if wanted in (None, e.entry_id)), None)
+    if entry is None or not (report := entry.runtime_data.scene.data):
+        connection.send_error(msg["id"], "not_loaded", "No scene data yet")
+        return
+    connection.send_result(msg["id"], check_tags(report, msg["tags"]))
 
 
 async def _async_history(
@@ -252,28 +280,50 @@ def _supporters(accounts: list[Supporter], fresh: set[str]) -> list[dict[str, An
     ]
 
 
-def _removals(entry: TrackRadarConfigEntry) -> list[dict[str, Any]]:
+def _movement(entry: TrackRadarConfigEntry) -> dict[str, Any]:
+    """Describe who came and who left."""
     supporters = entry.runtime_data.supporters
-    rows = []
-    for removal in supporters.presence.removals():
-        person = supporters.people.get(removal.user_urn)
+    everyone = supporters.everyone()
+    added, removed = supporters.presence.additions(), supporters.presence.removals()
+
+    def describe(item: Addition | Removal) -> dict[str, Any]:
+        person = everyone.get(item.user_urn)
         account = person.account if person else None
-        rows.append(
-            {
-                "kind": removal.kind,
-                "track": removal.track_urn,
-                "at": removal.at,
-                "position": None
-                if removal.position_ms is None
-                else removal.position_ms // 1000,
-                "confirmed": removal.confirmed,
-                "name": account.username if account else None,
-                "url": account.permalink_url if account else None,
-                "followers": account.followers if account else None,
-                "gone": bool(person and person.gone),
-            }
+        return {
+            "kind": item.kind,
+            "track": item.track_urn,
+            "at": item.at,
+            "position": None if item.position_ms is None else item.position_ms // 1000,
+            "name": account.username if account else None,
+            "url": account.permalink_url if account else None,
+            "followers": account.followers if account else None,
+            "gone": bool(person and person.gone),
+        }
+
+    def count(items: list[Any]) -> Counter[tuple[str, str]]:
+        return Counter(
+            (
+                item.kind,
+                dt_util.as_local(datetime.fromisoformat(item.at)).date().isoformat(),
+            )
+            for item in items
         )
-    return rows
+
+    came, left = count(added), count([item for item in removed if item.confirmed])
+    return {
+        "added": [describe(item) for item in added[:MAX_NEW]],
+        "removed": [describe(r) | {"confirmed": r.confirmed} for r in removed],
+        "removed_since": supporters.presence.since,
+        "moves": [
+            {
+                "kind": kind,
+                "day": day,
+                "added": came[kind, day],
+                "removed": left[kind, day],
+            }
+            for kind, day in sorted(came.keys() | left.keys())
+        ],
+    }
 
 
 async def async_page_data(
@@ -334,8 +384,9 @@ async def async_page_data(
         ],
         "supporters": None,
         "set_supporters": None,
-        "removed": _removals(entry),
-        "removed_since": data.supporters.presence.since,
+        "releases": data.counters.releases.report(counters.tracks)
+        + data.counters.releases.report(counters.sets),
+        **_movement(entry),
         "followers": None,
         "place_sample": None,
         "scene_enabled": data.scene.enabled,
@@ -360,7 +411,9 @@ async def async_page_data(
         sample = supporters.places
         result |= {
             "supporters": _supporters(supporters.known, fresh),
-            "set_supporters": _supporters(supporters.set_supporters, set()),
+            "set_supporters": None
+            if supporters.set_supporters is None
+            else _supporters(supporters.set_supporters, set()),
             "followers": None
             if supporters.known_followers is None
             else data.supporters.follower_rows(),

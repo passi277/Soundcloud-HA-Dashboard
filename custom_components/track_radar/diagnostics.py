@@ -48,6 +48,8 @@ async def async_get_config_entry_diagnostics(
                     ),
                     "known": len(found.known),
                     "removals": len(supporters.presence.removals()),
+                    "additions": len(supporters.presence.additions()),
+                    "sets_loaded": found.set_supporters is not None,
                     "superfans": len(found.superfans),
                     "hotspots": sum(len(h) for h in found.hotspots.values()),
                     "incomplete_lists": found.incomplete,

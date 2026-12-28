@@ -31,7 +31,7 @@ def session():
             make_track(3, "Example Live-Set 01"),
         ),
     }
-    for number in (1, 2, 4):
+    for number in (1, 2, 3, 4):
         for kind in ("favoriters", "reposters", "comments"):
             fake.routes[f"/tracks/soundcloud:tracks:{number}/{kind}"] = page()
     base = "custom_components.track_radar"

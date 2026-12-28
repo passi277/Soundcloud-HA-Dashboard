@@ -311,7 +311,7 @@ async def test_restart_stays_silent_and_keeps_budget(
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert state(hass, "new_supporters").state == "0"
-    assert len(hass_storage[key]["data"]["likes_requests"]) == 6
+    assert len(hass_storage[key]["data"]["likes_requests"]) == 5
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
