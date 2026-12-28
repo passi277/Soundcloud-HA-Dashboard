@@ -19,5 +19,5 @@
     "custom_components.track_radar"
   ],
   "requirements": [],
-  "version": "0.8.0"
+  "version": "0.9.0"
 }

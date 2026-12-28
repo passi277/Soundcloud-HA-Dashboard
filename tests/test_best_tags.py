@@ -11,7 +11,7 @@ from custom_components.track_radar.supporters import best_supporters, merge
 from custom_components.track_radar.tag_advice import advise, plan_tags, style_choices
 from homeassistant.util import dt as dt_util
 
-from .fakes import USER, account, page, track
+from .fakes import USER, account, comment, page, track
 from .test_scene import own, quote, report_for, scene, serve, setup, state
 
 
@@ -128,11 +128,14 @@ def test_ranking_ignores_the_size():
         "own",
         [],
     )
-    rows = best_supporters(supporters.values(), {big.urn: {"a"}, small.urn: {"a"}})
+    commented = {big.urn: {"a"}, small.urn: {"a"}}
+    rows = best_supporters(supporters.values(), commented, {"a", "b"})
     assert [(row.account.urn, row.points, row.tracks) for row in rows] == [
         (small.urn, 7, 2),
         (big.urn, 3, 1),
     ]
+    # Only the chosen uploads count.
+    assert best_supporters(supporters.values(), commented, {"b"}) == []
 
 
 # --- Home Assistant ---------------------------------------------------------
@@ -178,13 +181,26 @@ async def test_kind_is_kept(hass, hass_ws_client, hass_storage, session, entry):
     assert not [name for name in hass_storage if name.startswith(DOMAIN)]
 
 
-async def test_ranking_on_the_page(hass, session, entry):
-    base = "/tracks/soundcloud:tracks:1"
-    session.routes[f"{base}/favoriters"] = page(account(1, 9000), account(2, 5))
-    session.routes[f"{base}/reposters"] = page(account(2, 5))
-    session.routes[f"/users/{USER}/followers"] = page(account(2, 5))
+async def test_people_on_the_page(hass, session, entry):
+    one, a_set = (f"soundcloud:tracks:{n}" for n in (1, 3))
+    session.routes[f"/tracks/{one}/favoriters"] = page(account(1, 9000), account(2, 5))
+    session.routes[f"/tracks/{one}/reposters"] = page(account(2, 5))
+    session.routes[f"/tracks/{a_set}/favoriters"] = page(account(2, 5), account(3, 5))
+    session.routes[f"/tracks/{a_set}/comments"] = page(comment(2, 75), comment(9, 5))
+    session.routes[f"/users/{USER}/followers"] = page(account(2, 5), account(4, 8000))
     await setup(hass, entry)
-    (best,) = (await async_page_data(hass, entry))["best_supporters"]
-    assert best["name"] == "Invented Account 2"
-    assert best["points"] == 4
+    data = await async_page_data(hass, entry)
+    people = {person["name"][-1]: person for person in data["people"]}
+    # A single like of a small account is not enough, and 9 has no name.
+    assert set(people) == {"1", "2", "4"}
+    best = people["2"]
     assert best["follows"]
+    assert best["liked"] == [one, a_set]
+    assert best["reposted"] == [one]
+    assert best["commented"] == {a_set: [75]}
+    assert people["4"]["liked"] == []
+    # The sensors still know the tracks only.
+    assert entry.runtime_data.supporters.data.all.keys() == {
+        "soundcloud:users:101",
+        "soundcloud:users:102",
+    }

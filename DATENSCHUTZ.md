@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.8.0.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.9.0.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -28,7 +28,7 @@ Genres.
 | Namen dazu, einzeln abgerufen | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Eigene Sets: Kennung und tägliche Zähler | lokal in Home Assistant | 400 Tage |
 | Eigene Tracks: Kennung und die gewählte Art (Edit oder Original) | lokal in Home Assistant | bis der Track verschwindet und eine neue Wahl folgt, spätestens beim Entfernen der Integration |
-| Rangliste der treuesten Unterstützer: Punkte aus Likes, Reposts und Kommentaren je Account | nur im Arbeitsspeicher, beim Öffnen der Seite berechnet | keine Speicherung |
+| Unterstützer-Ansicht: je Account, welche eigenen Uploads geliked, repostet oder an welcher Stelle kommentiert wurden, und die Punkte daraus | nur im Arbeitsspeicher, beim Öffnen der Seite berechnet | keine Speicherung |
 | Kommentar-Hotspots der eigenen Sets: nur Position und Anzahl | lokal in Home Assistant | bis zum nächsten Abruf |
 | Eigene Releases: Kennung, Startzeit und Zähler der ersten 30 Tage | lokal in Home Assistant | bis 30 Tage nachdem der Upload verschwunden ist |
 | Szene-Radar: gefundene Tracks anderer Artists mit Titel, Tags, Zählern, Kennung und Followerzahl, ohne Namen | nur im Arbeitsspeicher | während des Suchlaufs |

@@ -143,20 +143,25 @@ async def test_sets_are_read_once_a_day(hass, session, entry, freezer):
     session.routes[path] = page(account(5, 8000))
     await start(hass, entry)
     assert session.count(path) == 1
-    assert len((await async_page_data(hass, entry))["set_supporters"]) == 1
+    assert (await async_page_data(hass, entry))["sets_loaded"]
 
+    # After a restart they are only read early when enough requests are left.
     freezer.tick(timedelta(hours=6))
+    budget = entry.runtime_data.client.likes_budget
+    while budget.left >= 150:
+        budget.take()
+    await entry.runtime_data.supporters.async_refresh()
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert session.count(path) == 1
-    assert (await async_page_data(hass, entry))["set_supporters"] is None
+    assert not (await async_page_data(hass, entry))["sets_loaded"]
 
     # A day after the last time, and not a day after the restart.
     freezer.tick(timedelta(hours=18, minutes=1))
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert session.count(path) == 2
-    assert len((await async_page_data(hass, entry))["set_supporters"]) == 1
+    assert (await async_page_data(hass, entry))["sets_loaded"]
 
     # When nothing arrives, it tries again after hours and not after a day.
     freezer.tick(timedelta(hours=19))
@@ -176,6 +181,20 @@ async def test_sets_are_read_once_a_day(hass, session, entry, freezer):
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert session.count(path) == count + 1
+
+
+async def test_restart_reads_the_sets_again(hass, session, entry, freezer):
+    freezer.move_to(NOW)
+    path = "/tracks/soundcloud:tracks:3/favoriters"
+    session.routes[path] = page(account(5, 8000))
+    await start(hass, entry)
+    freezer.tick(timedelta(hours=1))
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert session.count(path) == 2
+    data = await async_page_data(hass, entry)
+    assert data["sets_loaded"]
+    assert [person["followers"] for person in data["people"]] == [8000]
 
 
 async def test_new_release_reaches_the_page(hass, session, entry, freezer):

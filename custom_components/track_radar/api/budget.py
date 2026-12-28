@@ -40,6 +40,11 @@ class LikesBudget:
         self._used = [min(at, now) for at in self._used if at > now - WINDOW]
         return list(self._used)
 
+    @property
+    def left(self) -> int:
+        """Return how many requests are still possible now."""
+        return self._limit - len(self.used)
+
     def take(self) -> None:
         """Count one request, or refuse it."""
         if len(self.used) >= self._limit:

@@ -99,9 +99,12 @@ async def test_page_shows_removals_and_sets(
     data = await async_page_data(hass, entry)
     assert data["removed"] == []
     assert [(s["id"], s["series"]["plays"]) for s in data["sets"]] == [(SET, [1000])]
-    assert [s["followers"] for s in data["set_supporters"]] == [8000]
+    liked = {p["followers"]: p["liked"] for p in data["people"] if p["liked"]}
+    assert liked[8000] == [SET]
+    assert liked[9000] == [ONE]
     # Sets stay out of the sensors.
-    assert [s["followers"] for s in data["supporters"]] == [9000]
+    known = entry.runtime_data.supporters.data.known
+    assert [s.followers for s in known] == [9000]
     assert not any(
         SET in entity.unique_id for entity in er.async_get(hass).entities.values()
     )

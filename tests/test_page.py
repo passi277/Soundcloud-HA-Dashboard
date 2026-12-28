@@ -46,9 +46,12 @@ async def test_page(hass, hass_ws_client, hass_client_no_auth, full, entry):
     assert "Hard Techno" in row["tip"]
     assert len(data["dates"]) == 1
     assert all(len(values) == 1 for values in row["series"].values())
-    assert [s["followers"] for s in data["supporters"]] == [9000]
-    assert data["supporters"][0]["liked"] == [row["id"]]
-    assert [f["followers"] for f in data["followers"]] == [8000]
+    liker, follower = data["people"]
+    assert (liker["followers"], liker["liked"]) == (9000, [row["id"]])
+    assert not liker["follows"]
+    assert (follower["followers"], follower["follows"]) == (8000, True)
+    assert data["followers_read"] == 1
+    assert data["places"].keys() == {"tracks", "sets", "both"}
     assert data["playlists"] == []
     assert {"status", "low", "high", "niche", "own_tracks"} <= data["tags"][0].keys()
     assert "key" not in data["tags"][0]
@@ -79,7 +82,7 @@ async def test_before_anything_was_collected(hass, session, entry):
     entry.runtime_data.scene.data = None
     data = await async_page_data(hass, entry)
     assert data["tags"] is None
-    assert data["supporters"] is None
+    assert data["people"] is None
     assert data["tracks"][0]["tip"] is None
 
 

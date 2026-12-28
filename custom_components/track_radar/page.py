@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from .coordinator import TrackRadarConfigEntry
     from .hotspots import Hotspot
     from .removals import Addition, Removal
-    from .supporters import Supporter
 
 PANEL_PATH = "track-radar"
 FILES = Path(__file__).parent / "frontend"
@@ -330,23 +329,10 @@ def _advice(
     }
 
 
-def _supporters(accounts: list[Supporter], fresh: set[str]) -> list[dict[str, Any]]:
-    return [
-        {
-            "name": account.username,
-            "url": account.permalink_url,
-            "followers": account.followers,
-            "liked": sorted(account.liked),
-            "reposted": sorted(account.reposted),
-            "fresh": account.urn in fresh,
-        }
-        for account in accounts
-    ]
-
-
 def _movement(entry: TrackRadarConfigEntry) -> dict[str, Any]:
     """Describe who came and who left."""
     supporters = entry.runtime_data.supporters
+    sets = entry.runtime_data.counters.data.sets
     everyone = supporters.everyone()
     added, removed = supporters.presence.additions(), supporters.presence.removals()
 
@@ -364,11 +350,12 @@ def _movement(entry: TrackRadarConfigEntry) -> dict[str, Any]:
             "gone": bool(person and person.gone),
         }
 
-    def count(items: list[Any]) -> Counter[tuple[str, str]]:
+    def count(items: list[Any]) -> Counter[tuple[str, str, bool]]:
         return Counter(
             (
                 item.kind,
                 dt_util.as_local(datetime.fromisoformat(item.at)).date().isoformat(),
+                item.track_urn in sets,
             )
             for item in items
         )
@@ -382,10 +369,11 @@ def _movement(entry: TrackRadarConfigEntry) -> dict[str, Any]:
             {
                 "kind": kind,
                 "day": day,
-                "added": came[kind, day],
-                "removed": left[kind, day],
+                "set": is_set,
+                "added": came[kind, day, is_set],
+                "removed": left[kind, day, is_set],
             }
-            for kind, day in sorted(came.keys() | left.keys())
+            for kind, day, is_set in sorted(came.keys() | left.keys())
         ],
     }
 
@@ -435,14 +423,13 @@ async def async_page_data(
             | _advice(report, track, SET)
             for track in sets
         ],
-        "supporters": None,
-        "best_supporters": None,
-        "set_supporters": None,
+        "people": None,
+        "sets_loaded": bool(supporters and supporters.sets_loaded),
         "releases": data.counters.releases.report(counters.tracks)
         + data.counters.releases.report(counters.sets),
         **_movement(entry),
-        "followers": None,
-        "place_sample": None,
+        "followers_read": None,
+        "places": None,
         "scene_enabled": data.scene.enabled,
         "ready_from": ready.isoformat() if ready else None,
         "changes": [
@@ -465,37 +452,10 @@ async def async_page_data(
         **_scene(report, tracks),
     }
     if supporters:
-        fresh = {account.urn for account in supporters.recent}
-        sample = supporters.places
         result |= {
-            "supporters": _supporters(supporters.known, fresh),
-            "best_supporters": [
-                {
-                    "name": row.account.username,
-                    "url": row.account.permalink_url,
-                    "followers": row.account.followers,
-                    "likes": len(row.account.liked),
-                    "reposts": len(row.account.reposted),
-                    "comments": row.commented,
-                    "tracks": row.tracks,
-                    "points": row.points,
-                    "follows": follows,
-                }
-                for row, follows in data.supporters.ranking(MAX_RANKED)
-            ],
-            "set_supporters": None
-            if supporters.set_supporters is None
-            else _supporters(supporters.set_supporters, set()),
-            "followers": None
-            if supporters.known_followers is None
-            else data.supporters.follower_rows(),
-            "followers_read": supporters.followers_read,
-            "cities": sample["cities"],
-            "countries": sample["countries"],
-            "place_sample": {
-                "people": sample["people"],
-                "city": sample["with_city"],
-                "country": sample["with_country"],
-            },
+            "people": data.supporters.audience(MAX_RANKED),
+            "places": {"tracks": supporters.places, **supporters.places_with_sets},
         }
+        if supporters.known_followers is not None:
+            result["followers_read"] = supporters.followers_read
     return result

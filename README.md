@@ -53,13 +53,15 @@ den ersten 25 Zeilen der Sensoren.
   BPM, Free Download und Klang. Eigene Ideen werden mitgeprüft, dazu kommt der beste
   Wochentag. Die Eingabe geht nur an dein Home Assistant und wird nicht gespeichert.
 - **Treueste Unterstützer** (unter Reichweite) zählt, wer am meisten für deine Tracks tut,
-  egal wie groß der Account ist: je Track Repost 3 Punkte, Kommentar 2, Like 1. Sets zählen
-  nicht mit. Wer nur kommentiert, erscheint nur, wenn sein Name aus einer anderen Liste
+  egal wie groß der Account ist: je Upload Repost 3 Punkte, Kommentar 2, Like 1. Wer nur kommentiert, erscheint nur, wenn sein Name aus einer anderen Liste
   bekannt ist.
+- **Beides, nur Tracks oder nur Sets:** Der Umschalter unter Reichweite gilt für alle fünf
+  Reiter. Eine Person aufklappen zeigt, was sie geliked, repostet oder kommentiert hat, mit
+  den Stellen der Kommentare. Die Sensoren zählen weiterhin nur Tracks.
 - **Hell und dunkel:** Die Seite folgt Home Assistant. Der Knopf mit Mond oder Sonne stellt
   sie um, das merkt sich der jeweilige Browser.
-- Die Listen der Sets werden einmal am Tag gelesen, auch wenn Home Assistant öfter neu
-  startet. Bis dahin fehlen nach einem Neustart die Namen bei den Sets.
+- Die Listen der Sets werden einmal am Tag gelesen, nach einem Neustart sofort noch einmal,
+  wenn genug vom Tageslimit für Likes übrig ist. Sonst fehlen bis dahin die Namen.
 - „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
   aufgeht. Namen von Unterstützern und Followern sind nur auf Wunsch dabei. Den Knopf gibt
   es nur in breiten Fenstern.

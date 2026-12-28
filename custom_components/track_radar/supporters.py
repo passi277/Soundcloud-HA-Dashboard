@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 import hashlib
@@ -118,19 +118,23 @@ class Ranked:
 
 
 def best_supporters(
-    supporters: Iterable[Supporter], commented: Mapping[str, set[str]]
+    supporters: Iterable[Supporter],
+    commented: Mapping[str, Iterable[str]],
+    uploads: Collection[str],
 ) -> list[Ranked]:
     """Rank accounts by what they do, not by how large they are.
 
     Each counts once per track. A repost is seen by others and costs the most
-    commitment, a like the least.
+    commitment, a like the least. The page counts the same way.
     """
     rows = []
     for account in supporters:
-        comments = commented.get(account.urn, set())
-        points = 3 * len(account.reposted) + 2 * len(comments) + len(account.liked)
+        comments = {urn for urn in commented.get(account.urn, ()) if urn in uploads}
+        reposted = {urn for urn in account.reposted if urn in uploads}
+        liked = {urn for urn in account.liked if urn in uploads}
+        points = 3 * len(reposted) + 2 * len(comments) + len(liked)
         if points >= MIN_POINTS:
-            tracks = len(account.tracks | comments)
+            tracks = len(reposted | comments | liked)
             rows.append(Ranked(account, len(comments), tracks, points))
     return sorted(
         rows, key=lambda r: (-r.points, -r.tracks, r.account.username.casefold())

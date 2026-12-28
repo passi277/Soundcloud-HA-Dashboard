@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -48,7 +49,6 @@ from .removals import Entry, PresenceLog
 from .supporters import (
     LIKES,
     REPOSTS,
-    Ranked,
     SeenAccounts,
     Supporter,
     best_supporters,
@@ -70,6 +70,9 @@ SETS_EARLY = timedelta(hours=4)
 # Wait this long when a second look did not help.
 RETRY_RECHECK = timedelta(hours=3)
 KINDS = (LIKES, REPOSTS, COMMENTS)
+# After a restart the names of the sets are missing. Read them again at once
+# when enough requests are left for the next regular update.
+SPARE_LIKES_REQUESTS = 150
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,8 +92,9 @@ class SupportersData:
     followers_read: int
     places: dict[str, Any]
     # The same for the sets, which only the page shows.
-    # Unknown until the sets were read once since the start.
-    set_supporters: list[Supporter] | None
+    # False until the sets were read once since the start.
+    sets_loaded: bool
+    places_with_sets: dict[str, dict[str, Any]]
     set_hotspots: dict[str, list[Hotspot]]
 
 
@@ -167,7 +171,10 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
 
     async def _async_update_lists(self) -> SupportersData:
         sets = self._counters.data.sets
-        with_sets = self._sets_due() - dt_util.utcnow() <= SETS_EARLY
+        with_sets = self._sets_due() - dt_util.utcnow() <= SETS_EARLY or (
+            not self._sets_loaded
+            and self._client.likes_budget.left >= SPARE_LIKES_REQUESTS
+        )
         # The tracks come first in case the budget for likes runs out.
         uploads = {**self._counters.data.tracks, **sets}
         wanted = [t for urn, t in uploads.items() if with_sets or urn not in sets]
@@ -209,16 +216,26 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             and (spots := find_hotspots(listing.items, ignore_urn=own_urn))
         }
 
-    def _set_supporters(self) -> list[Supporter] | None:
-        if not self._sets_loaded:
-            return None
-        sets = self._counters.data.sets
-        found = merge(
-            {k: v.items for k, v in self._accounts.items() if k[0] in sets},
-            self._counters.data.profile.urn,
-            self._excluded,
+    def _places(self, uploads: Collection[str]) -> dict[str, Any]:
+        """Return where the followers and the supporters of some uploads live."""
+        own_urn = self._counters.data.profile.urn
+        return places(
+            self._followers.items if self._followers else (),
+            (
+                account
+                for (urn, _), listing in self._accounts.items()
+                if urn in uploads
+                for account in listing.items
+                if account.urn != own_urn
+            ),
         )
-        return well_known(found.values(), self.threshold)
+
+    def _places_with_sets(self) -> dict[str, dict[str, Any]]:
+        data = self._counters.data
+        return {
+            "sets": self._places(data.sets),
+            "both": self._places({**data.tracks, **data.sets}),
+        }
 
     @callback
     def async_close(self) -> None:
@@ -282,7 +299,8 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             if self.data:
                 self.data = replace(
                     self.data,
-                    set_supporters=self._set_supporters(),
+                    sets_loaded=self._sets_loaded,
+                    places_with_sets=self._places_with_sets(),
                     set_hotspots=self._set_hotspots,
                 )
             # Write nothing once the entry was removed.
@@ -412,21 +430,35 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             for urn, account in self._known_accounts().items()
         } | self.people
 
-    def ranking(self, limit: int) -> list[tuple[Ranked, bool]]:
-        """Return the accounts that do the most and whether they follow."""
+    def audience(self, limit: int) -> list[dict[str, Any]]:
+        """Describe who did what for the tracks and sets.
+
+        Holds the well-known accounts and those that do the most. Never store or
+        log the result.
+        """
         if self.data is None:
             return []
-        own_urn = self._counters.data.profile.urn
-        commented: dict[str, set[str]] = {}
-        for urn in self._counters.data.tracks:
-            if listing := self._comments.get(urn):
-                for mark in listing.items:
-                    commented.setdefault(mark.user_urn, set()).add(urn)
-        accounts = dict(self.data.all)
+        counters = self._counters.data
+        own_urn = counters.profile.urn
+        # user -> upload -> positions, None for a comment on the whole track
+        commented: dict[str, dict[str, list[int | None]]] = {}
+        for urn, marks in self._comments.items():
+            for mark in marks.items:
+                spots = commented.setdefault(mark.user_urn, {}).setdefault(urn, [])
+                spots.append(
+                    None if mark.position_ms is None else mark.position_ms // 1000
+                )
+        accounts = merge(
+            {key: listing.items for key, listing in self._accounts.items()},
+            own_urn,
+            self._excluded,
+        )
         # Comments come without a name, which only the other lists can tell.
+        followed_by = {a.urn for a in self._followers.items} if self._followers else ()
+        well_known_followers = {a.urn for a in self.data.known_followers or ()}
         for urn, account in self._known_accounts().items():
             if (
-                urn in commented
+                (urn in commented or urn in well_known_followers)
                 and urn not in accounts
                 and urn != own_urn
                 and not is_excluded(account, self._excluded)
@@ -434,9 +466,31 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 accounts[urn] = Supporter(
                     urn, account.username, account.permalink_url, account.followers
                 )
-        follow = {a.urn for a in self._followers.items} if self._followers else set()
-        ranked = best_supporters(accounts.values(), commented)[:limit]
-        return [(row, row.account.urn in follow) for row in ranked]
+        shown = {
+            account.urn: account
+            for account in well_known(accounts.values(), self.threshold)
+        }
+        both = {**counters.tracks, **counters.sets}
+        for uploads in (counters.tracks, counters.sets, both):
+            for row in best_supporters(accounts.values(), commented, uploads)[:limit]:
+                shown[row.account.urn] = row.account
+        fresh = {account.urn for account in self.data.recent}
+        return [
+            {
+                "name": account.username,
+                "url": account.permalink_url,
+                "followers": account.followers,
+                "liked": sorted(account.liked),
+                "reposted": sorted(account.reposted),
+                "commented": {
+                    track: sorted(spots, key=lambda at: -1 if at is None else at)
+                    for track, spots in commented.get(urn, {}).items()
+                },
+                "follows": urn in followed_by,
+                "fresh": urn in fresh,
+            }
+            for urn, account in shown.items()
+        ]
 
     def _known_accounts(self) -> dict[str, Account]:
         lists = [*self._accounts.values()]
@@ -555,7 +609,8 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             ],
             new=new,
             hotspots=hotspots,
-            set_supporters=self._set_supporters(),
+            sets_loaded=self._sets_loaded,
+            places_with_sets=self._places_with_sets(),
             set_hotspots=self._set_hotspots,
             incomplete=gaps + len(failed),
             known_followers=None
@@ -571,15 +626,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 key=lambda a: (-(a.followers or 0), a.username.casefold()),
             ),
             followers_read=len(self._followers.items) if self._followers else 0,
-            places=places(
-                self._followers.items if self._followers else (),
-                (
-                    account
-                    for listing in accounts.values()
-                    for account in listing.items
-                    if account.urn != own_urn
-                ),
-            ),
+            places=self._places(tracks),
         )
 
     def follower_rows(self) -> list[dict[str, Any]]:
