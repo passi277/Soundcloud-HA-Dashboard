@@ -4,7 +4,7 @@ Private Integration für Home Assistant. Sie wertet die eigenen Tracks auf
 SoundCloud aus. Sie ist kein offizielles Produkt von SoundCloud, greift nur lesend
 zu und sendet nichts an andere Dienste.
 
-**Stand: Phase 2** (eigene Zahlen und Unterstützer). Das Szene-Radar folgt.
+**Stand: Phase 3** (eigene Zahlen, Unterstützer und Szene-Radar).
 
 ## Voraussetzungen
 
@@ -28,6 +28,7 @@ HACS unterstützt laut eigener Doku nur öffentliche Repositories.
 |---|---|---|
 | Profil | Follower, Tracks, Plays gesamt | aktiv |
 | Profil | Bekannte Unterstützer, Neue Unterstützer, Superfans, Kommentar-Hotspots | aktiv |
+| Profil | Szene-Tracks, Tag-Check, Nischen-Tags, Tag-Empfehlungen, Tag-Fehler | aktiv |
 | je Track | Plays, Like-Quote (Likes pro 100 Plays) | aktiv |
 | je Track | Likes, Reposts, Kommentare, Downloads | deaktiviert |
 
@@ -72,6 +73,57 @@ Schwelle wächst, zählt als neu. Blueprint für die Push-Nachricht:
 - Ob das Lesen von Likes unter das Limit von 500 pro 24 Stunden fällt, ist nicht
   dokumentiert. Die Integration nimmt es an und stoppt bei 400.
 
+## Szene-Radar
+
+Einmal pro Woche sucht die Integration Tracks mit dem eingestellten Genre-Tag und wertet
+sie aus. Die Aktion `track_radar.scan_scene` startet einen Suchlauf sofort,
+`track_radar.get_scene_report` liefert die ganze Auswertung.
+
+**Alle Ergebnisse sind Zusammenhänge, keine Ursachen.** Ein starkes Tag kann auch
+bedeuten, dass gerade erfolgreiche Artists es benutzen. Bei vielen geprüften Tags sieht
+außerdem etwa jedes zwanzigste nur durch Zufall auffällig aus.
+
+- **Tag-Check:** Tags der Szene mit `ratio` (Leistung im Vergleich zum typischen
+  Szene-Track, 1,2 = 20 % mehr Plays als erwartet), `low`/`high` (95-%-Bereich),
+  `share` (Anteil der Artists), `good_share` (Anteil unter den Artists mit Tracks im
+  besten Viertel) und `own_tracks` (eigene Tracks mit diesem Tag).
+- **Nischen-Tags:** Tags, die sicher über dem Durchschnitt liegen und seltener sind als
+  das mittlere ausgewertete Tag. „Selten“ gilt innerhalb der Stichprobe.
+- **Vergleichsgruppe** (`peers` an „Szene-Tracks“): Artists mit 300 bis 2.000 Followern
+  und mindestens 2 Tracks. Das beste Viertel wird mit dem Rest verglichen: Anzahl Tags,
+  Länge, Free Download, Tags. Dazu die Leistung je Wochentag (0 = Montag).
+- **Tag-Empfehlungen:** je eigenem Track bis zu 12 Tags. Gibt es weniger als 8 sinnvolle,
+  bleibt die Liste kürzer (`enough: false`). Nimm nur Tags, die wirklich passen.
+- **Tag-Fehler:** zwei benachbarte Einzel-Tags, die zusammen ein häufigeres Tag ergeben,
+  zum Beispiel „Hard“ und „Techno“. „Hard Techno“ und „Hardtechno“ sind verschiedene Tags.
+
+| `reason` | Bedeutung |
+|---|---|
+| `joined` | ersetzt zwei versehentlich getrennte Tags |
+| `keep` / `keep_unproven` | vorhanden und in Ordnung / vorhanden, zu wenig Daten |
+| `above` | neu, läuft sicher über dem Durchschnitt |
+| `popular` | neu, bei gut laufenden Tracks häufiger als sonst |
+| `fits` | neu, kommt oft zusammen mit den vorhandenen Tags vor |
+| `below` | nur in `review`: läuft unter dem Durchschnitt |
+
+**So wird gerechnet**
+
+1. Eine Regression schätzt aus Followern und Alter, wie viele Plays ein Track üblicherweise
+   hat. Verglichen wird das Verhältnis der echten Plays dazu.
+2. Je Tag zählt jeder Artist einmal, mit dem Median seiner Tracks. So kann keiner
+   dominieren. Der Bereich ist das Konfidenzintervall des Medians.
+3. Ein Tag braucht mindestens 15 Tracks von 8 Artists, sonst gilt es als „zu wenig
+   Daten“ und wird nicht genannt. Unter 50 Tracks gibt es gar keine Auswertung.
+4. Nicht dabei: Tracks unter 14 Tagen, DJ-Sets, eigene Tracks, verborgene Zahlen und
+   Tracks mit anderem Tempo. Die Stichprobe (`sample`) nennt zu jedem Grund die Anzahl.
+5. Tracks ohne BPM-Angabe zählen mit. Ihre Anzahl und Leistung stehen getrennt in
+   `without_bpm` und `bpm_missing`. Bei der Angabe zählt auch das halbe Tempo.
+
+**Abdeckung:** Gesucht wird in Wochenfenstern, volle Fenster werden geteilt. `coverage`
+sagt, wie viel des Zeitraums bis zum Ende gelesen wurde. Ob die Suche selbst Tracks
+auslässt, zeigt die API nicht. Follower gelten zum Zeitpunkt des Suchlaufs, nicht zum
+Zeitpunkt des Uploads.
+
 ## Einstellungen
 
 | Einstellung | Standard |
@@ -83,13 +135,16 @@ Schwelle wächst, zählt als neu. Blueprint für die Push-Nachricht:
 | Superfan ab so vielen Tracks | 2 |
 | Ignorierte Accounts (Plattformen, Repost-Kanäle) | leer |
 | Löschfrist für gemerkte Accounts | 90 Tage |
+| Szene: Genre-Tags (leer = Radar aus) | `Schranz` |
+| Szene: BPM | 150 bis 170 |
+| Szene: Zeitraum | 180 Tage |
 
 Es zählen nur ganze Wörter: `set` trifft „DJ-Set“, aber nicht „Reset“.
 
 ## Entfernen
 
-Integration unter **Geräte & Dienste** löschen. Zugangsdaten, Token und
-gemerkte Accounts werden dabei gelöscht. Aufgezeichnete Statistiken bleiben in Home Assistant und lassen sich unter
+Integration unter **Geräte & Dienste** löschen. Zugangsdaten, Token,
+gemerkte Accounts und die Szene-Auswertung werden dabei gelöscht. Aufgezeichnete Statistiken bleiben in Home Assistant und lassen sich unter
 **Entwicklerwerkzeuge → Statistik** entfernen.
 
 ## Entwicklung

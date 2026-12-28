@@ -34,6 +34,7 @@ from .const import (
 from .selection import is_selected
 
 if TYPE_CHECKING:
+    from .scene_coordinator import SceneCoordinator
     from .supporter_coordinator import SupportersCoordinator
 
 # A track must be missing from this many complete lists in a row before the
@@ -48,6 +49,7 @@ class TrackRadarData:
     client: RadarClient
     counters: CountersCoordinator
     supporters: SupportersCoordinator
+    scene: SceneCoordinator
 
 
 type TrackRadarConfigEntry = ConfigEntry[TrackRadarData]

@@ -100,6 +100,27 @@ class Track:
 
 
 @dataclass(frozen=True, slots=True)
+class FoundTrack:
+    """A search result with its uploader, without the uploader's name."""
+
+    track: Track
+    artist_urn: str
+    artist_followers: int | None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> FoundTrack:
+        """Build a search result from a track object."""
+        artist = data.get("user")
+        if not isinstance(artist, dict):
+            raise ApiError("Response is missing the field 'user'")
+        return cls(
+            track=Track.from_api(data),
+            artist_urn=_required(artist, "urn"),
+            artist_followers=_count(artist.get("followers_count")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class TrackPage:
     """All tracks that were read, and whether that was the whole list."""
 

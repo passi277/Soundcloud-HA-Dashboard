@@ -64,7 +64,11 @@
           "known_followers": "Bekannt ab so vielen Followern",
           "superfan_tracks": "Superfan ab so vielen Tracks",
           "excluded_accounts": "Diese Accounts ignorieren",
-          "retention_days": "Löschfrist für gemerkte Accounts"
+          "retention_days": "Löschfrist für gemerkte Accounts",
+          "scene_terms": "Szene: Genre-Tags",
+          "bpm_min": "Szene: BPM ab",
+          "bpm_max": "Szene: BPM bis",
+          "scene_days": "Szene: Zeitraum"
         },
         "data_description": {
           "update_hours": "Wie oft die Zahlen abgerufen werden.",
@@ -73,9 +77,16 @@
           "known_followers": "Ab dieser Zahl gilt ein Account als bekannter Unterstützer und löst den Alarm aus.",
           "superfan_tracks": "Wie viele deiner Tracks ein Account geliked oder repostet haben muss.",
           "excluded_accounts": "Für Plattformen und Repost-Kanäle. Ein ganzes Wort aus Name oder Profiladresse, oder die komplette Profil-URL.",
-          "retention_days": "Für den Alarm werden Prüfwert und Datum gespeichert. Sie werden gelöscht, wenn ein Account so lange nicht mehr auftaucht."
+          "retention_days": "Für den Alarm werden Prüfwert und Datum gespeichert. Sie werden gelöscht, wenn ein Account so lange nicht mehr auftaucht.",
+          "scene_terms": "Welche Tags die Szene beschreiben. Leer lassen schaltet das Szene-Radar ab.",
+          "bpm_min": "Auch Tracks mit halb so hoher Angabe zählen, weil Programme oft das halbe Tempo erkennen.",
+          "bpm_max": "Tracks ohne BPM-Angabe zählen mit und werden getrennt ausgewiesen.",
+          "scene_days": "So weit zurück werden Uploads ausgewertet. Die letzten 14 Tage bleiben immer außen vor."
         }
       }
+    },
+    "error": {
+      "invalid_bpm_range": "Der kleinste BPM-Wert muss unter dem größten liegen."
     }
   },
   "entity": {
@@ -167,6 +178,63 @@
             "name": "Tabelle"
           }
         }
+      },
+      "scene_tracks": {
+        "name": "Szene-Tracks",
+        "unit_of_measurement": "Tracks",
+        "state_attributes": {
+          "scanned_at": {
+            "name": "Letzter Suchlauf"
+          },
+          "coverage": {
+            "name": "Abdeckung in Prozent"
+          },
+          "sample": {
+            "name": "Stichprobe"
+          },
+          "bpm_missing": {
+            "name": "Tracks ohne BPM"
+          },
+          "peers": {
+            "name": "Vergleichsgruppe"
+          }
+        }
+      },
+      "scene_tags": {
+        "name": "Tag-Check",
+        "unit_of_measurement": "Tags",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "niche_tags": {
+        "name": "Nischen-Tags",
+        "unit_of_measurement": "Tags",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "tag_suggestions": {
+        "name": "Tag-Empfehlungen",
+        "unit_of_measurement": "Tracks",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "tag_mistakes": {
+        "name": "Tag-Fehler",
+        "unit_of_measurement": "Fehler",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
       }
     },
     "event": {
@@ -203,6 +271,15 @@
     },
     "track_not_found": {
       "message": "Kein ausgewerteter Track enthält diesen Text im Titel."
+    },
+    "no_scene_report_yet": {
+      "message": "Es gibt noch keine Auswertung der Szene. Der erste Suchlauf dauert ein paar Minuten."
+    },
+    "scan_running": {
+      "message": "Der Suchlauf läuft schon."
+    },
+    "scene_disabled": {
+      "message": "Das Szene-Radar ist abgeschaltet. Trage in den Einstellungen einen Genre-Tag ein."
     }
   },
   "services": {
@@ -225,6 +302,26 @@
         "limit": {
           "name": "Höchstzahl",
           "description": "Wie viele Accounts zurückgegeben werden."
+        }
+      }
+    },
+    "get_scene_report": {
+      "name": "Szene-Auswertung abrufen",
+      "description": "Gibt die letzte Auswertung mit allen Tags, Nischen, Vergleichsgruppe und Empfehlungen zurück. Alle Werte sind Zusammenhänge, keine Ursachen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Profil",
+          "description": "Das eingerichtete Profil."
+        }
+      }
+    },
+    "scan_scene": {
+      "name": "Szene jetzt durchsuchen",
+      "description": "Startet einen neuen Suchlauf im Hintergrund. Das dauert ein paar Minuten.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Profil",
+          "description": "Das eingerichtete Profil."
         }
       }
     }

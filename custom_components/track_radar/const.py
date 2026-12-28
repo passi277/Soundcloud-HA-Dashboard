@@ -34,3 +34,14 @@ DEFAULT_RETENTION_DAYS: Final = 90
 # How long a supporter counts as new on the dashboard.
 NEW_DAYS: Final = 7
 EVENT_NEW_SUPPORTERS: Final = "new_supporters"
+
+# Scene
+CONF_SCENE_TERMS: Final = "scene_terms"
+CONF_BPM_MIN: Final = "bpm_min"
+CONF_BPM_MAX: Final = "bpm_max"
+CONF_SCENE_DAYS: Final = "scene_days"
+
+DEFAULT_SCENE_TERMS: Final = ("Schranz",)
+DEFAULT_BPM_MIN: Final = 150
+DEFAULT_BPM_MAX: Final = 170
+DEFAULT_SCENE_DAYS: Final = 180

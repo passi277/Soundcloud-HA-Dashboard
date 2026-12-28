@@ -64,7 +64,11 @@
           "known_followers": "Well-known from this many followers",
           "superfan_tracks": "Superfan from this many tracks",
           "excluded_accounts": "Ignore these accounts",
-          "retention_days": "Deletion period for remembered accounts"
+          "retention_days": "Deletion period for remembered accounts",
+          "scene_terms": "Scene: genre tags",
+          "bpm_min": "Scene: BPM from",
+          "bpm_max": "Scene: BPM to",
+          "scene_days": "Scene: period"
         },
         "data_description": {
           "update_hours": "How often the numbers are fetched.",
@@ -73,9 +77,16 @@
           "known_followers": "From this number on, an account counts as a well-known supporter and triggers the alert.",
           "superfan_tracks": "How many of your tracks an account must have liked or reposted.",
           "excluded_accounts": "For platforms and repost channels. A whole word from the name or profile address, or the full profile URL.",
-          "retention_days": "The alert stores a check value and a date. They are deleted when an account has not shown up for this long."
+          "retention_days": "The alert stores a check value and a date. They are deleted when an account has not shown up for this long.",
+          "scene_terms": "Which tags describe the scene. Leave empty to turn the scene radar off.",
+          "bpm_min": "Tracks with half this value count too, because software often detects half the tempo.",
+          "bpm_max": "Tracks without a BPM value count and are reported separately.",
+          "scene_days": "How far back uploads are evaluated. The last 14 days are always left out."
         }
       }
+    },
+    "error": {
+      "invalid_bpm_range": "The lowest BPM value must be below the highest."
     }
   },
   "entity": {
@@ -167,6 +178,63 @@
             "name": "Table"
           }
         }
+      },
+      "scene_tracks": {
+        "name": "Scene tracks",
+        "unit_of_measurement": "tracks",
+        "state_attributes": {
+          "scanned_at": {
+            "name": "Last scan"
+          },
+          "coverage": {
+            "name": "Coverage in percent"
+          },
+          "sample": {
+            "name": "Sample"
+          },
+          "bpm_missing": {
+            "name": "Tracks without BPM"
+          },
+          "peers": {
+            "name": "Comparison group"
+          }
+        }
+      },
+      "scene_tags": {
+        "name": "Tag check",
+        "unit_of_measurement": "tags",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "niche_tags": {
+        "name": "Niche tags",
+        "unit_of_measurement": "tags",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "tag_suggestions": {
+        "name": "Tag suggestions",
+        "unit_of_measurement": "tracks",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "tag_mistakes": {
+        "name": "Tag mistakes",
+        "unit_of_measurement": "mistakes",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          }
+        }
       }
     },
     "event": {
@@ -203,6 +271,15 @@
     },
     "track_not_found": {
       "message": "No evaluated track contains this text in its title."
+    },
+    "no_scene_report_yet": {
+      "message": "There is no report about the scene yet. The first scan takes a few minutes."
+    },
+    "scan_running": {
+      "message": "A scan is already running."
+    },
+    "scene_disabled": {
+      "message": "The scene radar is turned off. Enter a genre tag in the settings."
     }
   },
   "services": {
@@ -225,6 +302,26 @@
         "limit": {
           "name": "Limit",
           "description": "How many accounts to return."
+        }
+      }
+    },
+    "get_scene_report": {
+      "name": "Get scene report",
+      "description": "Returns the last report with all tags, niches, comparison group and suggestions. All values are correlations, not causes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Profile",
+          "description": "The configured profile."
+        }
+      }
+    },
+    "scan_scene": {
+      "name": "Scan the scene now",
+      "description": "Starts a new scan in the background. It takes a few minutes.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Profile",
+          "description": "The configured profile."
         }
       }
     }

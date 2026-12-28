@@ -4,7 +4,15 @@ from .auth import TokenManager
 from .budget import LikesBudget, LikesBudgetError
 from .client import RadarClient
 from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
-from .models import Account, CommentMark, Listing, Profile, Track, TrackPage
+from .models import (
+    Account,
+    CommentMark,
+    FoundTrack,
+    Listing,
+    Profile,
+    Track,
+    TrackPage,
+)
 from .tags import parse_tag_list
 
 __all__ = [
@@ -12,6 +20,7 @@ __all__ = [
     "ApiError",
     "AuthError",
     "CommentMark",
+    "FoundTrack",
     "LikesBudget",
     "LikesBudgetError",
     "Listing",

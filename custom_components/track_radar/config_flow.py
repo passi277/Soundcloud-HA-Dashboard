@@ -35,6 +35,8 @@ from .api import (
     TokenManager,
 )
 from .const import (
+    CONF_BPM_MAX,
+    CONF_BPM_MIN,
     CONF_CLIENT_ID,
     CONF_CLIENT_SECRET,
     CONF_EXCLUDED_ACCOUNTS,
@@ -43,13 +45,19 @@ from .const import (
     CONF_MAX_TRACK_MINUTES,
     CONF_PROFILE_URL,
     CONF_RETENTION_DAYS,
+    CONF_SCENE_DAYS,
+    CONF_SCENE_TERMS,
     CONF_SUPERFAN_TRACKS,
     CONF_UPDATE_HOURS,
     CONF_USER_URN,
+    DEFAULT_BPM_MAX,
+    DEFAULT_BPM_MIN,
     DEFAULT_EXCLUDED_WORDS,
     DEFAULT_KNOWN_FOLLOWERS,
     DEFAULT_MAX_TRACK_MINUTES,
     DEFAULT_RETENTION_DAYS,
+    DEFAULT_SCENE_DAYS,
+    DEFAULT_SCENE_TERMS,
     DEFAULT_SUPERFAN_TRACKS,
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
@@ -91,6 +99,12 @@ OPTIONS_SCHEMA = probatio.Schema(
         probatio.Required(CONF_SUPERFAN_TRACKS): _number(2, 100),
         probatio.Optional(CONF_EXCLUDED_ACCOUNTS, default=[]): _TEXT_LIST,
         probatio.Required(CONF_RETENTION_DAYS): _number(1, 365, "d"),
+        probatio.Optional(CONF_SCENE_TERMS, default=[]): _TEXT_LIST,
+        probatio.Required(CONF_BPM_MIN, default=DEFAULT_BPM_MIN): _number(40, 300),
+        probatio.Required(CONF_BPM_MAX, default=DEFAULT_BPM_MAX): _number(40, 300),
+        probatio.Required(CONF_SCENE_DAYS, default=DEFAULT_SCENE_DAYS): _number(
+            30, 730, "d"
+        ),
     }
 )
 
@@ -103,6 +117,10 @@ DEFAULT_OPTIONS = {
     CONF_SUPERFAN_TRACKS: DEFAULT_SUPERFAN_TRACKS,
     CONF_EXCLUDED_ACCOUNTS: [],
     CONF_RETENTION_DAYS: DEFAULT_RETENTION_DAYS,
+    CONF_SCENE_TERMS: list(DEFAULT_SCENE_TERMS),
+    CONF_BPM_MIN: DEFAULT_BPM_MIN,
+    CONF_BPM_MAX: DEFAULT_BPM_MAX,
+    CONF_SCENE_DAYS: DEFAULT_SCENE_DAYS,
 }
 
 
@@ -264,14 +282,18 @@ class TrackRadarOptionsFlow(OptionsFlowWithReload):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show the settings."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                data={key: _clean_option(value) for key, value in user_input.items()}
-            )
+            if user_input[CONF_BPM_MIN] <= user_input[CONF_BPM_MAX]:
+                return self.async_create_entry(
+                    data={k: _clean_option(v) for k, v in user_input.items()}
+                )
+            errors[CONF_BPM_MAX] = "invalid_bpm_range"
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
                 OPTIONS_SCHEMA,
-                {**DEFAULT_OPTIONS, **self.config_entry.options},
+                user_input or {**DEFAULT_OPTIONS, **self.config_entry.options},
             ),
+            errors=errors,
         )

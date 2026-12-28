@@ -1,4 +1,4 @@
-"""Action that returns supporters without storing them anywhere."""
+"""Actions that return details, and one that starts a scan of the scene."""
 
 from __future__ import annotations
 
@@ -20,8 +20,12 @@ from homeassistant.helpers import service
 
 from .const import DOMAIN
 from .coordinator import TrackRadarConfigEntry
+from .scene import niches
+from .tag_advice import advise, tag_table
 
 SERVICE_GET_SUPPORTERS = "get_supporters"
+SERVICE_GET_SCENE_REPORT = "get_scene_report"
+SERVICE_SCAN_SCENE = "scan_scene"
 ATTR_TRACK = "track"
 ATTR_MIN_FOLLOWERS = "min_followers"
 ATTR_LIMIT = "limit"
@@ -37,6 +41,8 @@ SCHEMA = probatio.Schema(
     }
 )
 
+ENTRY_SCHEMA = probatio.Schema({probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string})
+
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
@@ -47,6 +53,51 @@ def async_setup_services(hass: HomeAssistant) -> None:
         _async_get_supporters,
         schema=SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_SCENE_REPORT,
+        _async_get_scene_report,
+        schema=ENTRY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN, SERVICE_SCAN_SCENE, _async_scan_scene, schema=ENTRY_SCHEMA
+    )
+
+
+async def _async_get_scene_report(call: ServiceCall) -> ServiceResponse:
+    """Return the last report and the advice for the user's own tracks."""
+    entry: TrackRadarConfigEntry = service.async_get_config_entry(
+        call.hass, DOMAIN, call.data[ATTR_CONFIG_ENTRY_ID]
+    )
+    if (report := entry.runtime_data.scene.data) is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="no_scene_report_yet"
+        )
+    tracks = list(entry.runtime_data.counters.data.tracks.values())
+    return {
+        "note": "These are correlations, not causes.",
+        **{k: v for k, v in report.items() if k not in ("tags", "settings")},
+        "tags": tag_table(report, tracks),
+        "niches": tag_table({"tags": niches(report)}, tracks),
+        "suggestions": advise(report, tracks),
+    }
+
+
+async def _async_scan_scene(call: ServiceCall) -> None:
+    """Start a scan. It takes minutes, so do not wait for it."""
+    entry: TrackRadarConfigEntry = service.async_get_config_entry(
+        call.hass, DOMAIN, call.data[ATTR_CONFIG_ENTRY_ID]
+    )
+    scene = entry.runtime_data.scene
+    if not scene.enabled or scene.scanning:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="scan_running" if scene.enabled else "scene_disabled",
+        )
+    entry.async_create_background_task(
+        call.hass, scene.async_refresh(), "track_radar scene"
     )
 
 

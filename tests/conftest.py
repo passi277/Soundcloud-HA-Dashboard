@@ -24,6 +24,7 @@ def session():
             302, headers={"Location": f"https://api.soundcloud.com/users/{USER}"}
         ),
         f"/users/{USER}": FakeResponse(body=make_user()),
+        "/tracks": page(),
         f"/users/{USER}/tracks": page(
             make_track(1),
             make_track(2, playback_count=500, favoritings_count=10),

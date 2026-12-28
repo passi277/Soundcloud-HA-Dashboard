@@ -22,3 +22,19 @@ get_supporters:
           min: 1
           max: 500
           mode: box
+
+get_scene_report:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: track_radar
+
+scan_scene:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: track_radar

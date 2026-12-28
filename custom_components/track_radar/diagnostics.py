@@ -18,6 +18,7 @@ async def async_get_config_entry_diagnostics(
     interval = coordinator.update_interval
     supporters = entry.runtime_data.supporters
     found = supporters.data
+    scene = entry.runtime_data.scene
     return {
         "last_update_success": coordinator.last_update_success,
         "update_interval_hours": interval.total_seconds() / 3600 if interval else None,
@@ -44,6 +45,18 @@ async def async_get_config_entry_diagnostics(
                     "superfans": len(found.superfans),
                     "hotspots": sum(len(h) for h in found.hotspots.values()),
                     "incomplete_lists": found.incomplete,
+                }
+            ),
+        },
+        "scene": {
+            "last_update_success": scene.last_update_success,
+            **(
+                {}
+                if scene.data is None
+                else {
+                    "coverage": scene.data["coverage"],
+                    "sample": scene.data["sample"],
+                    "tags": len(scene.data["tags"]),
                 }
             ),
         },

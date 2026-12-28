@@ -1,12 +1,13 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 2.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 3.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
 
 **Zweck:** Auswertung der eigenen, öffentlich sichtbaren Tracks und ihrer öffentlich
-sichtbaren Unterstützer.
+sichtbaren Unterstützer, dazu eine zusammengefasste Auswertung öffentlicher Tracks eines
+Genres.
 
 **Verarbeitete Daten**
 
@@ -18,6 +19,8 @@ sichtbaren Unterstützer.
 | Accounts, die eigene Tracks liken oder reposten: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | wie oben |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
+| Szene-Radar: gefundene Tracks anderer Artists mit Titel, Tags, Zählern, Kennung und Followerzahl, ohne Namen | nur im Arbeitsspeicher | während des Suchlaufs |
+| Szene-Radar: Auswertung aus Summen und Anteilen, ohne Artists und Tracks. Tags nur, wenn mindestens 8 Artists sie nutzen | lokal in Home Assistant | bis zum nächsten Suchlauf |
 
 Schlägt ein Abruf fehl, bleibt die letzte Liste im Arbeitsspeicher, bis er wieder
 gelingt. Der Schlüssel für die Prüfwerte liegt in derselben Datei. Die Werte sind also
@@ -33,6 +36,6 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 **Keine KI:** Die Integration übergibt keine Inhalte an KI-Dienste. Wer Home Assistant
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
-**Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token und
-gemerkte Accounts gelöscht.
+**Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
+gemerkte Accounts und die Szene-Auswertung gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

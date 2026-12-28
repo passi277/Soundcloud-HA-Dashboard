@@ -19,7 +19,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .api import Track
 from .const import DOMAIN
 from .coordinator import CountersCoordinator, CountersData, TrackRadarConfigEntry
+from .scene import niches
+from .scene_coordinator import SceneCoordinator
 from .supporter_coordinator import SupportersCoordinator, SupportersData
+from .tag_advice import advise, tag_table
 
 # Rows in an attribute. The action returns more.
 MAX_ROWS = 25
@@ -48,6 +51,15 @@ class SupporterSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[SupportersData], int]
     rows_fn: Callable[[SupportersCoordinator, SupportersData], list[dict[str, Any]]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SceneSensorDescription(SensorEntityDescription):
+    """Describes a sensor about the scene."""
+
+    # Both get the last report, if there is one, and the user's own tracks.
+    value_fn: Callable[[dict[str, Any] | None, list[Track]], int | None]
+    attributes_fn: Callable[[dict[str, Any] | None, list[Track]], dict[str, Any]]
 
 
 # Counters use TOTAL and not TOTAL_INCREASING: they can drop, for example when
@@ -102,6 +114,74 @@ SUPPORTER_SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: sum(len(spots) for spots in data.hotspots.values()),
         rows_fn=lambda c, data: c.hotspot_rows()[:MAX_ROWS],
+    ),
+)
+
+
+def _mistakes(report: dict[str, Any] | None, tracks: list[Track]) -> list[dict]:
+    return [
+        {"track": row["track"], "url": row["url"], **mistake}
+        for row in advise(report, tracks)
+        for mistake in row["mistakes"]
+    ]
+
+
+SCENE_SENSORS = (
+    SceneSensorDescription(
+        key="scene_tracks",
+        translation_key="scene_tracks",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda report, tracks: report["sample"]["used"] if report else None,
+        attributes_fn=lambda report, tracks: (
+            {
+                key: report[key]
+                for key in ("scanned_at", "coverage", "sample", "bpm_missing", "peers")
+            }
+            if report
+            else {}
+        ),
+    ),
+    SceneSensorDescription(
+        key="scene_tags",
+        translation_key="scene_tags",
+        value_fn=lambda report, tracks: len(report["tags"]) if report else None,
+        attributes_fn=lambda report, tracks: {
+            "rows": tag_table(report, tracks)[:MAX_ROWS] if report else []
+        },
+    ),
+    SceneSensorDescription(
+        key="niche_tags",
+        translation_key="niche_tags",
+        value_fn=lambda report, tracks: len(niches(report)) if report else None,
+        attributes_fn=lambda report, tracks: {
+            "rows": tag_table({"tags": niches(report)}, tracks)[:MAX_ROWS]
+            if report
+            else []
+        },
+    ),
+    SceneSensorDescription(
+        key="tag_suggestions",
+        translation_key="tag_suggestions",
+        value_fn=lambda report, tracks: (
+            sum(
+                any(not tag["reason"].startswith("keep") for tag in row["tags"])
+                for row in advise(report, tracks)
+            )
+            if report
+            else None
+        ),
+        attributes_fn=lambda report, tracks: {
+            "rows": advise(report, tracks)[:MAX_ROWS] if report else []
+        },
+    ),
+    # Split tags can be found without a report too.
+    SceneSensorDescription(
+        key="tag_mistakes",
+        translation_key="tag_mistakes",
+        value_fn=lambda report, tracks: len(_mistakes(report, tracks)),
+        attributes_fn=lambda report, tracks: {
+            "rows": _mistakes(report, tracks)[:MAX_ROWS]
+        },
     ),
 )
 
@@ -163,6 +243,10 @@ async def async_setup_entry(
     async_add_entities(
         SupporterSensor(entry.runtime_data.supporters, d, coordinator.data.profile.urn)
         for d in SUPPORTER_SENSORS
+    )
+
+    async_add_entities(
+        SceneSensor(entry.runtime_data.scene, coordinator, d) for d in SCENE_SENSORS
     )
 
     known: set[str] = set()
@@ -249,6 +333,56 @@ class SupporterSensor(CoordinatorEntity[SupportersCoordinator], SensorEntity):
             "incomplete_lists": data.incomplete,
             "rows": self.entity_description.rows_fn(self.coordinator, data),
         }
+
+
+class SceneSensor(CoordinatorEntity[SceneCoordinator], SensorEntity):
+    """A number about the scene, with details that are not recorded."""
+
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset(
+        {"rows", "scanned_at", "coverage", "sample", "bpm_missing", "peers"}
+    )
+    entity_description: SceneSensorDescription
+
+    def __init__(
+        self,
+        coordinator: SceneCoordinator,
+        counters: CountersCoordinator,
+        description: SceneSensorDescription,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._counters = counters
+        urn = counters.data.profile.urn
+        self._attr_unique_id = f"{urn}_{description.key}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, urn)})
+        self._update()
+
+    async def async_added_to_hass(self) -> None:
+        """Also follow the own tracks, whose tags may change."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._counters.async_add_listener(self._handle_coordinator_update)
+        )
+
+    @property
+    def available(self) -> bool:
+        """Keep showing the last report when a scan failed."""
+        return self.coordinator.data is not None or super().available
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update()
+        super()._handle_coordinator_update()
+
+    def _update(self) -> None:
+        report = self.coordinator.data
+        tracks = list(self._counters.data.tracks.values())
+        self._attr_native_value = self.entity_description.value_fn(report, tracks)
+        self._attr_extra_state_attributes = self.entity_description.attributes_fn(
+            report, tracks
+        )
 
 
 class TrackSensor(CoordinatorEntity[CountersCoordinator], SensorEntity):

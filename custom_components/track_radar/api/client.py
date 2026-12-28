@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 import time
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 from yarl import URL
@@ -13,11 +14,21 @@ from yarl import URL
 from .auth import TIMEOUT, TokenManager, parse_seconds
 from .budget import LikesBudget
 from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
-from .models import Account, CommentMark, Listing, Profile, Track, TrackPage
+from .models import (
+    Account,
+    CommentMark,
+    FoundTrack,
+    Listing,
+    Profile,
+    Track,
+    TrackPage,
+)
 
 BASE_URL = URL("https://api.soundcloud.com")
 PAGE_SIZE = 200
 MAX_PAGES = 50
+# Search windows with more results than this are split by the caller.
+MAX_SEARCH_PAGES = 5
 MAX_REDIRECTS = 3
 MAX_ATTEMPTS = 4
 
@@ -138,6 +149,40 @@ class RadarClient:
                 marks.append(mark)
         return Listing(tuple(marks), complete)
 
+    async def async_search_tracks(
+        self,
+        field: Literal["genres", "tags"],
+        term: str,
+        start: datetime,
+        end: datetime,
+    ) -> Listing[FoundTrack]:
+        """Search tracks by genre or tag that were uploaded in a period.
+
+        The listing is incomplete when there were more results than were read.
+        """
+        items, complete = await self._async_get_all(
+            (BASE_URL / "tracks").with_query(
+                {
+                    field: term,
+                    "created_at[from]": _search_time(start),
+                    "created_at[to]": _search_time(end),
+                    "access": "playable,preview,blocked",
+                    "limit": str(PAGE_SIZE),
+                    "linked_partitioning": "true",
+                }
+            ),
+            max_pages=MAX_SEARCH_PAGES,
+        )
+        found: dict[str, FoundTrack] = {}
+        for item in items:
+            try:
+                result = FoundTrack.from_api(item)
+            except ApiError:
+                # Unusable, and searching again would not change that.
+                continue
+            found[result.track.urn] = result
+        return Listing(tuple(found.values()), complete)
+
     async def _async_get_accounts(self, url: URL) -> Listing[Account]:
         items, complete = await self._async_get_all(url)
         accounts: dict[str, Account] = {}
@@ -151,7 +196,9 @@ class RadarClient:
             accounts[account.urn] = account
         return Listing(tuple(accounts.values()), complete)
 
-    async def _async_get_all(self, url: URL) -> tuple[list[dict[str, Any]], bool]:
+    async def _async_get_all(
+        self, url: URL, *, max_pages: int = MAX_PAGES
+    ) -> tuple[list[dict[str, Any]], bool]:
         """Follow the pages of a list.
 
         The second value is False when the list may have gaps, so that callers
@@ -159,7 +206,7 @@ class RadarClient:
         """
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for _ in range(MAX_PAGES):
+        for _ in range(max_pages):
             seen.add(str(url))
             data = await self._async_get(url)
             collection = data.get("collection")
@@ -260,6 +307,10 @@ class RadarClient:
             if delay > 0:
                 await self._sleep(delay)
             self._next_request = time.monotonic() + MIN_INTERVAL
+
+
+def _search_time(value: datetime) -> str:
+    return value.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _limit_wait(headers: Any) -> float:

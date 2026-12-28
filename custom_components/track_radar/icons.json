@@ -39,6 +39,21 @@
       },
       "comment_hotspots": {
         "default": "mdi:fire"
+      },
+      "scene_tracks": {
+        "default": "mdi:radar"
+      },
+      "scene_tags": {
+        "default": "mdi:tag-multiple"
+      },
+      "niche_tags": {
+        "default": "mdi:diamond-stone"
+      },
+      "tag_suggestions": {
+        "default": "mdi:tag-plus"
+      },
+      "tag_mistakes": {
+        "default": "mdi:tag-off"
       }
     },
     "event": {
@@ -50,6 +65,12 @@
   "services": {
     "get_supporters": {
       "service": "mdi:account-search"
+    },
+    "get_scene_report": {
+      "service": "mdi:text-box-search"
+    },
+    "scan_scene": {
+      "service": "mdi:radar"
     }
   }
 }
