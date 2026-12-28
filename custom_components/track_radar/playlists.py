@@ -70,7 +70,7 @@ def judge(
     playlist: FoundPlaylist,
     tracks: Iterable[FoundTrack],
     complete: bool,
-    settings: SceneSettings,
+    scenes: Iterable[SceneSettings],
     own_urn: str,
 ) -> PlaylistMatch | None:
     """Return the match, or None when it neither suits nor has an own upload."""
@@ -78,7 +78,10 @@ def judge(
     if not tracks:
         return None
     own = dict.fromkeys(i.track.urn for i in tracks if i.artist_urn == own_urn)
-    fit = sum(belongs_to_scene(item.track, settings) for item in tracks) / len(tracks)
+    scenes = list(scenes)
+    fit = sum(
+        any(belongs_to_scene(item.track, scene) for scene in scenes) for item in tracks
+    ) / len(tracks)
     # Many playlists only collect the tracks of a single artist.
     artists = {item.artist_urn for item in tracks}
     suits = len(artists) >= MIN_PLAYLIST_ARTISTS and fit >= MIN_FIT

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
@@ -18,7 +19,7 @@ from .scene import SceneSettings
 SCAN_INTERVAL = timedelta(days=7)
 RETRY_INTERVAL = timedelta(hours=6)
 # Every candidate costs one request.
-MAX_CANDIDATES = 40
+MAX_CANDIDATES = 60
 
 
 class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
@@ -33,6 +34,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         client: RadarClient,
         counters: CountersCoordinator,
         settings: SceneSettings,
+        genres: Mapping[str, SceneSettings],
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -46,6 +48,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         self._client = client
         self._counters = counters
         self._settings = settings
+        self._scenes = (settings, *genres.values())
         self.data = None
         # Do not suit, but an own upload is in them. Only the page shows these.
         self.also_in: list[PlaylistMatch] = []
@@ -58,7 +61,9 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         matches: list[PlaylistMatch] = []
         try:
             found: list[FoundPlaylist] = []
-            for term in self._settings.terms:
+            for term in dict.fromkeys(
+                term for scene in self._scenes for term in scene.terms
+            ):
                 found += (await self._client.async_search_playlists(term)).items
             for playlist in candidates(
                 found, own_urn, dt_util.utcnow(), MAX_CANDIDATES
@@ -71,7 +76,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
                     # Deleted or private by now.
                     continue
                 if match := judge(
-                    playlist, listing.items, listing.complete, self._settings, own_urn
+                    playlist, listing.items, listing.complete, self._scenes, own_urn
                 ):
                     matches.append(match)
         except AuthError as err:

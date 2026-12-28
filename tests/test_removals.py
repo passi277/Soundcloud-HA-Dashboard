@@ -106,7 +106,8 @@ async def test_page_shows_removals_and_sets(
     known = entry.runtime_data.supporters.data.known
     assert [s.followers for s in known] == [9000]
     assert not any(
-        SET in entity.unique_id for entity in er.async_get(hass).entities.values()
+        SET in entity.unique_id and entity.domain == "sensor"
+        for entity in er.async_get(hass).entities.values()
     )
 
     # 2 no longer follows and 3 has deleted the account.

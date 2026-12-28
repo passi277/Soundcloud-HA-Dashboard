@@ -20,7 +20,7 @@ from .supporter_coordinator import SupportersCoordinator
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 STORES = ("token", "supporters", "scene", "history", "sets", "releases", "kinds")
-PLATFORMS = [Platform.EVENT, Platform.SENSOR]
+PLATFORMS = [Platform.EVENT, Platform.SENSOR, Platform.SWITCH]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -79,7 +79,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     scene = SceneCoordinator(
         hass, entry, client, counters, scene_store, await scene_store.async_load()
     )
-    playlists = PlaylistsCoordinator(hass, entry, client, counters, scene.settings)
+    playlists = PlaylistsCoordinator(
+        hass, entry, client, counters, scene.settings, scene.genre_settings
+    )
     kinds_store = _store(hass, entry.entry_id, "kinds")
     kinds = TrackKinds(kinds_store, await kinds_store.async_load())
     entry.runtime_data = TrackRadarData(
@@ -123,7 +125,7 @@ async def async_remove_config_entry_device(
 ) -> bool:
     """Allow removing devices of tracks that are no longer listed."""
     data = entry.runtime_data.counters.data
-    current = {data.profile.urn, *data.tracks}
+    current = {data.profile.urn, *data.tracks, *data.sets}
     return not any(
         domain == DOMAIN and identifier in current
         for domain, identifier in device.identifiers

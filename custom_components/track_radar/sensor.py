@@ -18,7 +18,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .api import Track
-from .const import DOMAIN
+from .const import DOMAIN, MODEL_TRACK
 from .coordinator import CountersCoordinator, CountersData, TrackRadarConfigEntry
 from .playlist_coordinator import PlaylistsCoordinator
 from .scene import ABOVE, BELOW, niches
@@ -216,13 +216,15 @@ SCENE_SENSORS = (
         value_fn=lambda report, tracks, kinds: (
             sum(
                 any(not tag["reason"].startswith("keep") for tag in row["tags"])
-                for row in advise(report, tracks, kinds)
+                for row in advise(report, tracks, kinds.chosen, kinds.genres)
             )
             if report
             else None
         ),
         attributes_fn=lambda report, tracks, kinds: {
-            "rows": advise(report, tracks, kinds)[:MAX_ROWS] if report else []
+            "rows": advise(report, tracks, kinds.chosen, kinds.genres)[:MAX_ROWS]
+            if report
+            else []
         },
     ),
     SceneSensorDescription(
@@ -466,7 +468,7 @@ class SceneSensor(CoordinatorEntity[SceneCoordinator], SensorEntity):
     def _update(self) -> None:
         report = self.coordinator.data
         tracks = list(self._counters.data.tracks.values())
-        kinds = self.coordinator.config_entry.runtime_data.kinds.chosen
+        kinds = self.coordinator.config_entry.runtime_data.kinds
         self._attr_native_value = self.entity_description.value_fn(
             report, tracks, kinds
         )
@@ -557,7 +559,7 @@ class TrackSensor(CoordinatorEntity[CountersCoordinator], SensorEntity):
             identifiers={(DOMAIN, urn)},
             name=track.title,
             manufacturer="SoundCloud",
-            model="Track",
+            model=MODEL_TRACK,
             entry_type=DeviceEntryType.SERVICE,
             configuration_url=track.permalink_url,
             via_device_id=profile_device_id,

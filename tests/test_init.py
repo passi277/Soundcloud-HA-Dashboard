@@ -60,9 +60,11 @@ async def test_sensors(hass, session, entry):
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entries) == 5 + 7 + 7 + 2 * 6
-    assert sum(e.disabled_by is None for e in entries) == 5 + 7 + 7 + 2 * 2
-    assert device(hass, entry, 3) is None
+    assert len(entries) == 5 + 7 + 7 + 2 * 6 + 3 * 3
+    assert sum(e.disabled_by is None for e in entries) == 5 + 7 + 7 + 2 * 2 + 3 * 3
+    # A set has nothing but its genres.
+    assert device(hass, entry, 3).model == "DJ set"
+    assert not [e for e in entries if e.domain == "sensor" and ":3_" in e.unique_id]
     assert device(hass, entry, 1).via_device_id
 
 
@@ -117,11 +119,25 @@ async def test_incomplete_list_removes_nothing(hass, session, entry):
     assert state(hass, f"{USER}_total_plays").state == "unknown"
 
 
-async def test_track_renamed_to_set_is_removed(hass, session, entry):
+async def test_track_renamed_to_set_loses_its_sensors(hass, session, entry):
     await setup(hass, entry)
     session.routes[TRACKS] = page(track(1), track(2, "Example Set"))
     await refresh(hass, entry)
-    assert device(hass, entry, 2) is None
+    await hass.async_block_till_done()
+    assert device(hass, entry, 2).model == "DJ set"
+    assert device(hass, entry, 2).name == "Example Set"
+    assert state(hass, "soundcloud:tracks:2_plays") is None
+    registry = er.async_get(hass)
+    found = er.async_entries_for_device(registry, device(hass, entry, 2).id)
+    assert {e.domain for e in found} == {"switch"}
+    assert len(found) == 3
+
+    # And back again.
+    session.routes[TRACKS] = page(track(1), track(2))
+    await refresh(hass, entry)
+    await hass.async_block_till_done()
+    assert device(hass, entry, 2).model == "Track"
+    assert state(hass, "soundcloud:tracks:2_plays").state == "1000"
 
 
 async def test_polls_every_six_hours(hass, session, entry):

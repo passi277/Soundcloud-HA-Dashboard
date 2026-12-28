@@ -402,8 +402,8 @@ async def test_scan(hass, hass_storage, session, entry):
     tracks = state(hass, "scene_tracks")
     assert tracks.state == "240"
     assert tracks.attributes["coverage"] == 100
-    # 166 days in weeks, once as genre and once as tag.
-    assert searches(session) == 48
+    # 166 days in weeks, once as genre and once as tag, for five words.
+    assert searches(session) == 48 * 5
     assert int(state(hass, "scene_tags").state) >= 4
     assert state(hass, "niche_tags").state == "0"
     (row_,) = state(hass, "tag_suggestions").attributes["rows"]
@@ -502,7 +502,12 @@ async def test_full_windows_are_split(hass, session, entry):
     session.routes["/tracks"] = answer
     await setup(hass, entry)
     # Every full week needs 5 pages and then 2 halves.
-    assert searches(session) == 2 * (23 * 7 + 5 + 2)
+    main = 2 * (23 * 7 + 5 + 2)
+    # The other genres read only half of every week, after one try of 2 pages.
+    assert searches(session) == main + 2 * (2 + 24 * 4)
+    for part in entry.runtime_data.scene.data["genres"].values():
+        assert part["coverage"] == 100
+        assert 50 <= part["share"] < 55
     assert state(hass, "scene_tracks").attributes["coverage"] == 100
 
 

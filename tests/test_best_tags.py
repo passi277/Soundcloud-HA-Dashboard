@@ -141,6 +141,7 @@ def test_styles_in_words():
         "trance": "Trance",
     }
     assert find_styles("The Entrance") == {}
+    assert find_styles("Warehouse") == {}
     # "House" in a title is often no style.
     assert named_styles("House Party", ["Schranz"]) == {"techno": "Schranz"}
     assert named_styles("House Party", ["Tech House"]) == {"house": "House"}

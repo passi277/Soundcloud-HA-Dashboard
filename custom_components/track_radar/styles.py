@@ -12,7 +12,7 @@ _STYLES = (
     ("Trance", "trance", r"(?<!en)trance\b"),
     ("Schranz", "techno", r"schranz"),
     ("Hard Techno", "techno", r"\bhard[\s-]*techno\b"),
-    ("Industrial Techno", "techno", r"\bindustrial[\s-]*techno\b"),
+    ("Industrial Techno", "techno", r"\bindustrial\b"),
     ("Hardgroove", "techno", r"\bhard[\s-]*groove\b"),
     ("Techno", "techno", r"techno\b"),
     ("Hardstyle", "hardstyle", r"\b(hard|raw)[\s-]*style\b"),
@@ -22,7 +22,7 @@ _STYLES = (
     ("Uptempo", "hardcore", r"\bup[\s-]*tempo\b"),
     ("Drum & Bass", "drum and bass", r"\b(drum\s*(&|and|n|'n')\s*bass|dnb|d&b)\b"),
     ("Dubstep", "dubstep", r"\bdub[\s-]*step\b"),
-    ("House", "house", r"house\b"),
+    ("House", "house", r"(?<!ware)house\b"),
 )
 STYLES = tuple((n, f, re.compile(p, re.IGNORECASE)) for n, f, p in _STYLES)
 # In a title this is often just a word, so a tag has to confirm it.

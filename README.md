@@ -34,7 +34,8 @@ den ersten 25 Zeilen der Sensoren.
 - Der Verlauf kommt aus der Langzeitstatistik der Zähler. Deaktivierte Zähler haben keinen
   Verlauf.
 - **Sets** sind alle Uploads, die wegen Länge oder Titel nicht als Track zählen. Sie
-  haben keine Entitäten und fließen nicht in Sensoren, Ereignisse oder Tag-Auswertung ein.
+  haben in Home Assistant nur die Genre-Schalter und fließen nicht in Sensoren, Ereignisse
+  oder die Tag-Auswertung der Tracks ein.
   Ihren Verlauf (ein Wert pro Tag) speichert die Integration selbst.
 - **Neu/Weg** (unter Reichweite und bei jedem Track und Set) zeigt neue Likes, Reposts,
   Kommentare und Follower, zurückgenommene und was unterm Strich bleibt. Verglichen wird
@@ -52,6 +53,11 @@ den ersten 25 Zeilen der Sensoren.
 - **Der Stil kommt aus dem Titel,** sonst aus den Tags: Ein Hard-Trance-Set bekommt keine
   Schranz- oder Techno-Tags. Sucht der Szene-Radar nicht nach diesem Stil, steht das dabei,
   denn die Daten dazu sind dünn.
+- **Genres:** Jeder Track und jedes Set kann Schranz, Hard Techno und Industrial sein, auch
+  mehreres zugleich. Ohne Wahl gilt, was Titel oder Tags sagen. Wählen kannst du auf der
+  Seite oder mit den Schaltern „Genre …“ am Gerät des Uploads; beides ist dasselbe und
+  bleibt gespeichert. Die Tag-Vorschläge kommen dann nur aus diesen Genres, und die
+  gewählten Genres stehen als Tags vorn. An den Tags bei SoundCloud ändert das nichts.
 - **Tags → Upload** schlägt die 5 besten Tags für einen geplanten Track vor: aus Titel, Art,
   BPM, Free Download und Klang. Eigene Ideen werden mitgeprüft, dazu kommt der beste
   Wochentag. Die Eingabe geht nur an dein Home Assistant und wird nicht gespeichert.
@@ -129,6 +135,17 @@ Einmal pro Woche sucht die Integration Tracks mit dem eingestellten Genre-Tag un
 sie aus. Die Aktion `track_radar.scan_scene` startet einen Suchlauf sofort,
 `track_radar.get_scene_report` liefert die ganze Auswertung.
 
+Schranz, Hard Techno und Industrial werden immer auch **einzeln** ausgewertet, damit sich
+die Zahlen nicht vermischen. Der Umschalter unter Tags und Szene wählt das Genre. Die
+Sensoren in Home Assistant zeigen weiter die Hauptauswertung mit dem eingestellten Tag.
+
+- Hard Techno zählt von 140, Industrial von 130 bis 170 BPM. „Industrial“ allein nutzen auch
+  andere Musikrichtungen, deshalb muss ein Techno- oder Schranz-Tag dabei sein.
+- Gibt es zu viele Uploads, liest die Integration je Woche nur einen Ausschnitt, diesen
+  aber vollständig und jede Woche an anderen Tagen. Die Seite nennt den Anteil.
+- Schlägt ein Genre fehl, bleiben die anderen Auswertungen erhalten, und es wird nach
+  6 Stunden neu versucht.
+
 **Alle Ergebnisse sind Zusammenhänge, keine Ursachen.** Ein starkes Tag kann auch
 bedeuten, dass gerade erfolgreiche Artists es benutzen. Bei vielen geprüften Tags sieht
 außerdem etwa jedes zwanzigste nur durch Zufall auffällig aus.
@@ -153,6 +170,8 @@ außerdem etwa jedes zwanzigste nur durch Zufall auffällig aus.
 
 | `reason` | Bedeutung |
 |---|---|
+| `genre` | ein Genre, das du gewählt hast |
+| `title` | der Stil steht im Titel |
 | `joined` | ersetzt zwei versehentlich getrennte Tags |
 | `keep` / `keep_unproven` | vorhanden und in Ordnung / vorhanden, zu wenig Daten |
 | `above` | neu, läuft sicher über dem Durchschnitt |
@@ -222,7 +241,7 @@ sein oder an einem Repost liegen.
 ## Passende Playlists
 
 Einmal pro Woche und nach jedem Start sucht die Integration Playlists mit den
-Genre-Tags als Suchwort. Die 40 beliebtesten werden gelesen. Übrig bleiben Playlists mit
+eingestellten Tags und den drei Genres als Suchwort. Die 60 beliebtesten werden gelesen. Übrig bleiben Playlists mit
 mindestens 10 Tracks von 5 Artists, die in den letzten 180 Tagen geändert wurden und zu
 mindestens 30 % aus Tracks der Szene bestehen (`fit`). Alben und eigene Playlists fehlen.
 Die Seite zeigt je Playlist, welche deiner Tracks und Sets schon drin sind, und zusätzlich
@@ -241,7 +260,7 @@ Eintragen kann die Integration nichts, dafür musst du die Betreiber selbst frag
 | Superfan ab so vielen Tracks | 2 |
 | Ignorierte Accounts (Plattformen, Repost-Kanäle) | leer |
 | Löschfrist für gemerkte Accounts | 90 Tage |
-| Szene: Genre-Tags (leer = Radar aus) | `Schranz` |
+| Szene: Genre-Tags der Hauptauswertung (leer = Radar aus) | `Schranz` |
 | Szene: BPM | 150 bis 170 |
 | Szene: Zeitraum | 180 Tage |
 

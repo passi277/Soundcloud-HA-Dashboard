@@ -258,7 +258,7 @@ def test_judge():
 
     def match(items, complete=True):
         found = [FoundTrack.from_api(i) for i in items]
-        return judge(listed, found, complete, SETTINGS, USER)
+        return judge(listed, found, complete, [SETTINGS], USER)
 
     good = [result(i, i) for i in range(6)]
     other = [result(10 + i, 10 + i, genre="Jazz", tags=("Jazz",)) for i in range(6)]

@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.9.1.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.10.0.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -27,7 +27,8 @@ Genres.
 | Neue und entfernte Likes, Reposts, Kommentare und Follower: dieselben Kennungen mit Datum | lokal in Home Assistant | 90 Tage (einstellbar) |
 | Namen dazu, einzeln abgerufen | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Eigene Sets: Kennung und tägliche Zähler | lokal in Home Assistant | 400 Tage |
-| Eigene Tracks: Kennung und die gewählte Art (Edit oder Original) | lokal in Home Assistant | bis der Track verschwindet und eine neue Wahl folgt, spätestens beim Entfernen der Integration |
+| Eigene Sets: Titel, Kennung und Adresse als Gerät für die Genre-Schalter | lokal in Home Assistant | bis das Set gelöscht oder die Integration entfernt wird |
+| Eigene Tracks und Sets: Kennung, gewählte Art (Edit oder Original) und gewählte Genres | lokal in Home Assistant | bis der Track verschwindet und eine neue Wahl folgt, spätestens beim Entfernen der Integration |
 | Unterstützer-Ansicht: je Account, welche eigenen Uploads geliked, repostet oder an welcher Stelle kommentiert wurden, und die Punkte daraus | nur im Arbeitsspeicher, beim Öffnen der Seite berechnet | keine Speicherung |
 | Kommentar-Hotspots der eigenen Sets: nur Position und Anzahl | lokal in Home Assistant | bis zum nächsten Abruf |
 | Eigene Releases: Kennung, Startzeit und Zähler der ersten 30 Tage | lokal in Home Assistant | bis 30 Tage nachdem der Upload verschwunden ist |
@@ -55,5 +56,5 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts und Kennungen, die Zähler der Sets und Releases, die gewählten Track-Arten, die Szene-Auswertung und der Tag-Verlauf gelöscht.
+gemerkte Accounts und Kennungen, die Zähler der Sets und Releases, die gewählten Track-Arten und Genres, die Szene-Auswertung und der Tag-Verlauf gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

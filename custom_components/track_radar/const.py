@@ -36,6 +36,9 @@ NEW_DAYS: Final = 7
 EVENT_NEW_SUPPORTERS: Final = "new_supporters"
 
 # Scene
+MODEL_TRACK: Final = "Track"
+MODEL_SET: Final = "DJ set"
+
 CONF_SCENE_TERMS: Final = "scene_terms"
 CONF_BPM_MIN: Final = "bpm_min"
 CONF_BPM_MAX: Final = "bpm_max"

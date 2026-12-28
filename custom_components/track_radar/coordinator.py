@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
     LOGGER,
+    MODEL_SET,
 )
 from .counter_log import CounterLog
 from .releases import ReleaseLog
@@ -158,7 +159,7 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
             if is_selected(track, words, minutes)
         }
         sets = {t.urn: t for t in page.tracks if t.urn not in tracks}
-        await self._async_sync_devices(profile, tracks, set(sets), page.complete)
+        await self._async_sync_devices(profile, tracks, sets, page.complete)
         changed = self.history.record(tracks.values(), dt_util.utcnow())
         self.sets_log.record(
             sets.values(), dt_util.now().date(), complete=page.complete
@@ -177,10 +178,10 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self,
         profile: Profile,
         tracks: dict[str, Track],
-        excluded: set[str],
+        sets: dict[str, Track],
         complete: bool,
     ) -> None:
-        """Follow renames and remove devices of deleted or excluded tracks."""
+        """Follow renames and remove devices of deleted uploads."""
         registry = dr.async_get(self.hass)
         for device in dr.async_entries_for_config_entry(
             registry, self.config_entry.entry_id
@@ -188,11 +189,16 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
             urn = next((i for d, i in device.identifiers if d == DOMAIN), None)
             if urn is None or urn == profile.urn:
                 continue
-            if track := tracks.get(urn):
+            if urn in tracks and device.model == MODEL_SET:
+                # It counts as something else now and gets a new device.
+                registry.async_remove_device(device.id)
+            elif urn in sets and device.model != MODEL_SET:
+                registry.async_remove_device(device.id)
+            elif track := tracks.get(urn) or sets.get(urn):
                 self._misses.pop(urn, None)
                 if device.name != track.title:
                     registry.async_update_device(device.id, name=track.title)
-            elif urn in excluded or (complete and await self._async_is_gone(urn)):
+            elif complete and await self._async_is_gone(urn):
                 self._misses.pop(urn, None)
                 registry.async_remove_device(device.id)
 

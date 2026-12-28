@@ -11,6 +11,14 @@ from statistics import mean
 from typing import Any
 
 from .api import Track, parse_tag_list
+from .genres import (
+    BY_KEY,
+    detect_genres,
+    find_genres,
+    genre_reports,
+    plain,
+    sort_genres,
+)
 from .scene import (
     ABOVE,
     BELOW,
@@ -18,6 +26,7 @@ from .scene import (
     ORIGINAL,
     SET,
     TOO_FEW,
+    UNCLEAR,
     is_edit,
     tag_key,
     track_tags,
@@ -34,6 +43,8 @@ OWN_FIT = 0.75
 UNPROVEN = 0.25
 # The style in the title comes first, whatever the numbers say.
 TITLE_STYLE = 10.0
+# The genres that the user chose come even before that.
+GENRE = 20.0
 # The scene knows little about a style it was not searched for, the artist does.
 OWN_FOREIGN = 5.0
 # No single number may outweigh everything else.
@@ -148,9 +159,44 @@ def _rows(report: dict[str, Any] | None, kind: str) -> dict[str, dict[str, Any]]
     return rows
 
 
-def _plain(tag: str) -> str:
-    """Return what two spellings of the same tag have in common."""
-    return re.sub(r"[\s-]", "", tag_key(tag))
+def _merge(parts: list[dict[str, dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    """Combine the tags of several genres. Every genre has the same weight."""
+    if len(parts) == 1:
+        return parts[0]
+    merged = {}
+    for key in dict.fromkeys(key for part in parts for key in part):
+        rows = [part[key] for part in parts if key in part]
+        row = dict(max(rows, key=lambda row: row["tracks"]))
+        found = {row["status"] for row in rows} & {ABOVE, BELOW}
+        if len(found) == 1:
+            row["status"] = found.pop()
+            ratios = [r["ratio"] for r in rows if r["status"] == row["status"]]
+            row["ratio"] = round(mean(ratios), 2)
+        elif found:
+            # The genres contradict each other.
+            row["status"] = UNCLEAR
+        for name in ("share", "good_share"):
+            row[name] = sum(r[name] for r in rows) / len(parts)
+        row["lift"] = mean(r["lift"] for r in rows)
+        row["with"] = {
+            other: sum(r["with"].get(other, 0.0) for r in rows) / len(parts)
+            for other in {other for r in rows for other in r["with"]}
+        }
+        merged[key] = row
+    return merged
+
+
+def _known(
+    report: dict[str, Any] | None, kind: str, genres: Iterable[str]
+) -> dict[str, dict[str, Any]]:
+    """Return the tags of the genres, or of the main search without their data."""
+    if not report:
+        return {}
+    reports = genre_reports(report)
+    parts = [
+        rows for key in genres if key in reports and (rows := _rows(reports[key], kind))
+    ]
+    return _merge(parts) if parts else _rows(report, kind)
 
 
 def _suggest(
@@ -158,15 +204,25 @@ def _suggest(
     known: dict[str, dict[str, Any]],
     what: Traits,
     report: dict[str, Any] | None,
+    genres: Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """Pick the best tags. Few tags are usual in the scene, so each must count."""
+    """Pick the best tags. Few tags are usual in the scene, so each must count.
+
+    The genres are those the user chose. They count more than the title.
+    """
     present = track_tags(track)
     mistakes = split_tags(track, known)
     split = {tag_key(tag) for mistake in mistakes for tag in mistake["found"]}
     # The scene is found by searching for a style, so that style is next to every
     # other tag there. Only the upload itself can tell whether it fits.
     styles = named_styles(track.title, present.values())
-    from_title = {_plain(name) for name in find_styles(track.title).values()}
+    from_title = {plain(name) for name in find_styles(track.title).values()}
+    chosen = sort_genres(genres or ())
+    if chosen:
+        in_title = find_styles(track.title)
+        styles = {f: name for f, name in styles.items() if f in in_title}
+        styles["techno"] = BY_KEY[chosen[0]].tag
+    chosen_tags = {plain(term): key for key in chosen for term in BY_KEY[key].terms}
     foreign = missing_style(report, styles)
     context = [known[key]["with"] for key in present if key in known]
 
@@ -177,6 +233,8 @@ def _suggest(
         return mean(tags.get(key, 0.0) for tags in context)
 
     def other_style(key: str) -> bool:
+        if chosen and (named := find_genres(key)) and not {*named} & {*chosen}:
+            return True
         families = find_styles(key)
         return bool(styles and families) and not families.keys() & styles.keys()
 
@@ -218,7 +276,13 @@ def _suggest(
             continue
         taken.add(key)
         runs_badly = known.get(key, {}).get("status") == BELOW
-        if _plain(key) in from_title and (foreign or not runs_badly):
+        if plain(key) in chosen_tags:
+            found.append((GENRE, entry(key, tag, "keep")))
+        elif (
+            plain(key) in from_title
+            and not other_style(key)
+            and (foreign or not runs_badly)
+        ):
             found.append((TITLE_STYLE, entry(key, tag, "keep")))
         elif key not in known:
             if _may_stay(key, what):
@@ -235,12 +299,27 @@ def _suggest(
             if foreign:
                 score += OWN_FOREIGN
             found.append((score, entry(key, tag, "keep")))
-    for family, name in styles.items():
-        key = tag_key(name)
-        if _plain(key) not in from_title or _plain(key) in {_plain(k) for k in taken}:
+    for genre in chosen:
+        spellings = {plain(term) for term in BY_KEY[genre].terms}
+        if spellings & {plain(tag) for tag in taken}:
             continue
         # Take the spelling that is more common in the scene.
-        spellings = [k for k in known if _plain(k) == _plain(key)]
+        key = max(
+            (k for k in known if plain(k) in spellings),
+            key=lambda k: known[k]["tracks"],
+            default=tag_key(BY_KEY[genre].tag),
+        )
+        taken.add(key)
+        tag = known[key]["tag"] if key in known else BY_KEY[genre].tag
+        found.append((GENRE, entry(key, tag, "genre")))
+    for family, name in styles.items():
+        if chosen and family == "techno":
+            continue
+        key = tag_key(name)
+        if plain(key) not in from_title or plain(key) in {plain(k) for k in taken}:
+            continue
+        # Take the spelling that is more common in the scene.
+        spellings = [k for k in known if plain(k) == plain(key)]
         key = max(spellings, key=lambda k: known[k]["tracks"], default=key)
         if known.get(key, {}).get("status") != BELOW or foreign == styles[family]:
             taken.add(key)
@@ -269,13 +348,16 @@ def _suggest(
     # Two spellings of the same tag would waste one of the few places.
     best: dict[str, dict[str, Any]] = {}
     for _, row in sorted(found, key=lambda item: -item[0]):
-        best.setdefault(_plain(row["tag"]), row)
+        best.setdefault(plain(row["tag"]), row)
     tags = list(best.values())[:BEST_TAGS]
     return {
         "track": track.title,
         "url": track.permalink_url,
         "kind": what.kind,
         "style": foreign,
+        "genres": chosen
+        if genres is not None
+        else detect_genres(track.title, present.values()),
         "tags": tags,
         "review": review,
         "mistakes": mistakes,
@@ -283,19 +365,28 @@ def _suggest(
     }
 
 
+def _genres(track: Track, chosen: Iterable[str] | None) -> list[str]:
+    if chosen is not None:
+        return sort_genres(chosen)
+    return detect_genres(track.title, track_tags(track).values())
+
+
 def advise(
     report: dict[str, Any] | None,
     tracks: Iterable[Track],
     kinds: Mapping[str, str] | None = None,
+    genres: Mapping[str, Iterable[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Return a suggestion for every upload, in the order of the titles.
 
-    What an upload is comes from its title, unless the user chose it.
+    Kind and genres come from the title and the tags, unless the user chose them.
     """
     result = []
     for track in sorted(tracks, key=lambda track: track.title.casefold()):
         what = traits(track, (kinds or {}).get(track.urn))
-        result.append(_suggest(track, _rows(report, what.kind), what, report))
+        own = (genres or {}).get(track.urn)
+        known = _known(report, what.kind, _genres(track, own))
+        result.append(_suggest(track, known, what, report, own))
     return result
 
 
@@ -315,6 +406,7 @@ def plan_tags(
     free: bool | None = None,
     styles: Iterable[str] = (),
     tags: str = "",
+    genres: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Suggest the tags of a track that is not uploaded yet.
 
@@ -351,13 +443,14 @@ def plan_tags(
     what = traits(track, kind)
     if free is not None:
         what = replace(what, free=free)
-    known = _rows(report, what.kind)
-    advice = _suggest(track, known, what, report)
+    known = _known(report, what.kind, _genres(track, genres))
+    advice = _suggest(track, known, what, report, genres)
     split = {tag for mistake in advice["mistakes"] for tag in mistake["found"]}
     return {
         "kind": what.kind,
         "free": what.free,
         "style": advice["style"],
+        "genres": advice["genres"],
         "enough_data": bool(known),
         "best": advice["tags"],
         "tags": [

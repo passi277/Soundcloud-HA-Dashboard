@@ -78,6 +78,26 @@
       "new_supporters": {
         "default": "mdi:account-alert"
       }
+    },
+    "switch": {
+      "genre_schranz": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      },
+      "genre_hard_techno": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      },
+      "genre_industrial": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      }
     }
   },
   "services": {

@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOGGER
 from .counter_log import COUNTERS
+from .genres import BY_KEY, GENRES, base_genre, find_genres
 from .scene import DIFFERENT, EDIT, ORIGINAL, SET, niches
 from .tag_advice import advise, combo_table, plan_tags, style_choices, tag_table
 
@@ -50,6 +51,7 @@ async def async_setup_page(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_page)
     websocket_api.async_register_command(hass, ws_plan)
     websocket_api.async_register_command(hass, ws_kind)
+    websocket_api.async_register_command(hass, ws_genres)
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
@@ -135,6 +137,7 @@ def _wanted(hass: HomeAssistant, msg: dict[str, Any]) -> TrackRadarConfigEntry |
             [vol.All(str, vol.Length(max=100))], vol.Length(max=30)
         ),
         vol.Optional("tags"): vol.All(str, vol.Length(max=1000)),
+        vol.Optional("genres"): [vol.In(tuple(BY_KEY))],
         vol.Optional("entry_id"): str,
     }
 )
@@ -149,7 +152,7 @@ def ws_plan(
     if entry is None or not (report := entry.runtime_data.scene.data):
         connection.send_error(msg["id"], "not_loaded", "No scene data yet")
         return
-    keys = ("title", "kind", "bpm", "free", "styles", "tags")
+    keys = ("title", "kind", "bpm", "free", "styles", "tags", "genres")
     connection.send_result(
         msg["id"], plan_tags(report, **{key: msg[key] for key in keys if key in msg})
     )
@@ -179,7 +182,44 @@ async def ws_kind(
     data = entry.runtime_data
     await data.kinds.async_choose(track.urn, msg["kind"], tracks)
     data.scene.async_update_listeners()
-    connection.send_result(msg["id"], _advice(data.scene.data, track, msg["kind"]))
+    connection.send_result(
+        msg["id"],
+        _advice(data.scene.data, track, msg["kind"], data.kinds.genres.get(track.urn)),
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/genres",
+        vol.Required("track"): str,
+        vol.Required("genres"): [vol.In(tuple(BY_KEY))],
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_genres(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember the genres of an upload and return the tags that follow."""
+    entry = _wanted(hass, msg)
+    data = entry.runtime_data if entry else None
+    counters = data.counters.data if data else None
+    urn = msg["track"]
+    if counters is None or not (
+        track := counters.tracks.get(urn) or counters.sets.get(urn)
+    ):
+        connection.send_error(msg["id"], "not_found", "Unknown upload")
+        return
+    await data.kinds.async_choose_genres(urn, msg["genres"], counters)
+    # Updates the switches and the suggestions.
+    data.counters.async_update_listeners()
+    kind = SET if urn in counters.sets else data.kinds.chosen.get(urn)
+    connection.send_result(
+        msg["id"], _advice(data.scene.data, track, kind, data.kinds.genres[urn])
+    )
 
 
 async def _async_history(
@@ -261,10 +301,12 @@ def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
             "tracks": report["sample"]["used"],
             "artists": report["sample"]["artists"],
             "coverage": report.get("coverage"),
+            "share": report.get("share"),
             "scanned_at": report.get("scanned_at"),
             "sets": {key: report["sets"][key] for key in ("tracks", "artists")},
         },
-        "styles": style_choices(report),
+        # The genres have their own buttons.
+        "styles": [tag for tag in style_choices(report) if not find_genres(tag)],
         "tags": [
             row | {"niche": source["key"] in niche}
             for row, source in zip(
@@ -311,15 +353,24 @@ def _upload(
 
 
 def _advice(
-    report: dict[str, Any] | None, track: Track, kind: str | None
+    report: dict[str, Any] | None,
+    track: Track,
+    kind: str | None,
+    genres: list[str] | None,
 ) -> dict[str, Any]:
     """Describe the best tags of an upload and what is wrong with the present ones."""
-    (advice,) = advise(report, [track], {track.urn: kind} if kind else None)
+    (advice,) = advise(
+        report,
+        [track],
+        {track.urn: kind} if kind else None,
+        None if genres is None else {track.urn: genres},
+    )
     mistakes = advice["mistakes"]
     known = report and (report["sets"]["tags"] if kind == SET else report["tags"])
     return {
         "kind": advice["kind"],
         "style": advice["style"],
+        "genres": advice["genres"],
         "bad": [tag for m in mistakes for tag in m["found"]]
         + [row["tag"] for row in advice["review"]],
         "add": [
@@ -400,10 +451,10 @@ async def async_page_data(
     dates, series = await _async_history(hass, current, logged)
 
     report = data.scene.data
-    chosen = data.kinds.chosen
+    chosen, genres = data.kinds.chosen, data.kinds.genres
     rows = [
         _upload(track, series, supporters.hotspots if supporters else {})
-        | _advice(report, track, chosen.get(track.urn))
+        | _advice(report, track, chosen.get(track.urn), genres.get(track.urn))
         for track in tracks
     ]
 
@@ -421,7 +472,7 @@ async def async_page_data(
         "tracks": rows,
         "sets": [
             _upload(track, series, supporters.set_hotspots if supporters else {})
-            | _advice(report, track, SET)
+            | _advice(report, track, SET, genres.get(track.urn))
             for track in sets
         ],
         "people": None,
@@ -451,6 +502,13 @@ async def async_page_data(
             for match in (*data.playlists.data, *data.playlists.also_in)
         ],
         **_scene(report, tracks),
+        "genre_names": {genre.key: genre.name for genre in GENRES},
+        "base_genre": base_genre(data.scene.settings.terms),
+        # The same evaluation again for every other genre.
+        "genres": {
+            key: _scene(part, tracks) if part["tags"] else None
+            for key, part in (report or {}).get("genres", {}).items()
+        },
     }
     if supporters:
         result |= {

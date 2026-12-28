@@ -211,6 +211,7 @@ class RadarClient:
         term: str,
         start: datetime,
         end: datetime,
+        max_pages: int = MAX_SEARCH_PAGES,
     ) -> Listing[FoundTrack]:
         """Search tracks by genre or tag that were uploaded in a period.
 
@@ -227,7 +228,7 @@ class RadarClient:
                     "linked_partitioning": "true",
                 }
             ),
-            max_pages=MAX_SEARCH_PAGES,
+            max_pages=max_pages,
         )
         found: dict[str, FoundTrack] = {}
         for item in items:

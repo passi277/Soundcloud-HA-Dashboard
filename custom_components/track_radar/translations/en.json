@@ -78,7 +78,7 @@
           "superfan_tracks": "How many of your tracks an account must have liked or reposted.",
           "excluded_accounts": "For platforms and repost channels. A whole word from the name or profile address, or the full profile URL.",
           "retention_days": "The alert stores a check value and a date. They are deleted when an account has not shown up for this long.",
-          "scene_terms": "Which tags describe the scene. Leave empty to turn the scene radar off.",
+          "scene_terms": "Which tags the main evaluation is about. Schranz, Hard Techno and Industrial are always evaluated on their own as well. Leave empty to turn off the scene radar.",
           "bpm_min": "Tracks with half this value count too, because software often detects half the tempo.",
           "bpm_max": "Tracks without a BPM value count and are reported separately.",
           "scene_days": "How far back uploads are evaluated. The last 14 days are always left out."
@@ -334,6 +334,17 @@
             "name": "Threshold"
           }
         }
+      }
+    },
+    "switch": {
+      "genre_schranz": {
+        "name": "Genre Schranz"
+      },
+      "genre_hard_techno": {
+        "name": "Genre Hard Techno"
+      },
+      "genre_industrial": {
+        "name": "Genre Industrial"
       }
     }
   },

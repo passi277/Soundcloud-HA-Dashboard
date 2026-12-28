@@ -19,6 +19,7 @@ from statistics import mean, median, stdev
 from typing import Any
 
 from .api import FoundTrack, Track
+from .genres import plain
 from .selection import is_selected
 
 # Raise this when the report changes, so that old ones are not used any more.
@@ -79,6 +80,8 @@ class SceneSettings:
     days: int
     excluded_words: tuple[str, ...]
     max_minutes: int
+    # One of these must be in the tags too. Only the genres use it.
+    also: tuple[str, ...] = ()
 
     def as_list(self) -> list[Any]:
         """Return a form that survives storage and can be compared."""
@@ -265,18 +268,18 @@ def _in_range(bpm: float, settings: SceneSettings) -> bool:
     )
 
 
-def _terms(settings: SceneSettings) -> list[str]:
-    return [re.sub(r"[\s-]", "", tag_key(term)) for term in settings.terms]
-
-
-def _has_term(tags: Iterable[str], terms: list[str]) -> bool:
-    plain = [re.sub(r"[\s-]", "", key) for key in tags]
-    return any(term in key for term in terms for key in plain)
+def _has_terms(tags: Iterable[str], settings: SceneSettings) -> bool:
+    found = [plain(key) for key in tags]
+    return all(
+        any(plain(term) in key for term in terms for key in found)
+        for terms in (settings.terms, settings.also)
+        if terms
+    )
 
 
 def belongs_to_scene(track: Track, settings: SceneSettings) -> bool:
     """Return whether a track has a tag and the tempo of the scene."""
-    return _has_term(track_tags(track), _terms(settings)) and (
+    return _has_terms(track_tags(track), settings) and (
         track.bpm is None or _in_range(track.bpm, settings)
     )
 
@@ -289,7 +292,6 @@ def _collect(
     tz: tzinfo,
 ) -> tuple[list[_Sample], list[_Sample], dict[str, int]]:
     """Pick the usable tracks and sets, and count why the others are not used."""
-    terms = _terms(settings)
     unique = {item.track.urn: item for item in found}
     counts: Counter[str] = Counter()
     raw: list[_Raw] = []
@@ -301,7 +303,7 @@ def _collect(
         age = (now - created) / timedelta(days=1) if created else None
         if item.artist_urn == own_urn:
             counts["own"] += 1
-        elif not _has_term(tags, terms):
+        elif not _has_terms(tags, settings):
             counts["other_genre"] += 1
         elif created is None or age is None or age > settings.days + 1:
             counts["outside_period"] += 1

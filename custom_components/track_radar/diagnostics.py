@@ -76,6 +76,17 @@ async def async_get_config_entry_diagnostics(
                     "set_tags": len(scene.data["sets"]["tags"]),
                     "sets_used": scene.data["sets"]["tracks"],
                     "kinds": {k: v["tracks"] for k, v in scene.data["kinds"].items()},
+                    "genres": {
+                        key: {
+                            "coverage": part["coverage"],
+                            "share": part["share"],
+                            "sample": part["sample"],
+                            "tags": len(part["tags"]),
+                            "sets_used": part["sets"]["tracks"],
+                            "set_tags": len(part["sets"]["tags"]),
+                        }
+                        for key, part in scene.data.get("genres", {}).items()
+                    },
                     "combos": len(scene.data["combos"]),
                     "trends": len((scene.data["trends"] or {}).get("tags", ())),
                     "templates": len((scene.data["trends"] or {}).get("templates", ())),
