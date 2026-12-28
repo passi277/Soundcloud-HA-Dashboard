@@ -37,6 +37,9 @@ den ersten 25 Zeilen der Sensoren.
   haben in Home Assistant nur die Genre-Schalter und fließen nicht in Sensoren, Ereignisse
   oder die Tag-Auswertung der Tracks ein.
   Ihren Verlauf (ein Wert pro Tag) speichert die Integration selbst.
+- **Überblick** zählt Tracks und Sets zusammen. Der Umschalter darüber zeigt nur Tracks
+  oder nur Sets. Der gemeinsame Verlauf beginnt, sobald es von beiden Werte gibt. Die
+  Seiten Tracks und Sets zeigen oben ihre eigenen Summen.
 - **Neu/Weg** (unter Reichweite und bei jedem Track und Set) zeigt neue Likes, Reposts,
   Kommentare und Follower, zurückgenommene und was unterm Strich bleibt. Verglichen wird
   einmal am Tag. Fehlt ein Eintrag, liest die Integration nur diese Liste nach 12 Stunden

@@ -22,8 +22,8 @@ export function exportPage(data, names, css, code, lang) {
 
 export function mount(root, opts) {
   const lang = opts.lang === "de" ? "de" : "en", L = (de, en) => (lang === "de" ? de : en);
-  let D, N, M, charts = [], bubble;
-  const S = { range: 30, metric: "followers", mode: "sum", sort: "plays", dir: -1, pick: null, spick: null, lost: "all", flow: "added", plan: { title: "", kind: null, bpm: "", free: null, genres: null, styles: [], tags: "" }, check: null, tipv: "tracks", tagq: "", tagf: "all", tagv: "check", genre: "base", tsort: "tracks", tdir: -1, reach: "sup", scope: "both", open: [], listf: "all", supq: "", supf: "best", tmetric: "plays" };
+  let D, N, charts = [], bubble;
+  const S = { range: 30, metric: "followers", mode: "sum", sort: "plays", dir: -1, pick: null, spick: null, lost: "all", flow: "added", plan: { title: "", kind: null, bpm: "", free: null, genres: null, styles: [], tags: "" }, check: null, tipv: "tracks", tagq: "", tagf: "all", tagv: "check", genre: "base", tsort: "tracks", tdir: -1, reach: "sup", scope: "both", view: "both", open: [], listf: "all", supq: "", supf: "best", tmetric: "plays" };
   const app = document.createElement("div"); app.className = "app"; app.lang = lang;
   app.innerHTML = `<nav class="side" aria-label="${L("Bereiche", "Sections")}"></nav><main></main><dialog aria-label="Export"><h2>${L("Als HTML-Datei speichern", "Save as an HTML file")}</h2><label><input type="checkbox" class="names">${L("Namen von Unterstützern und Followern mitnehmen", "Include names of supporters and followers")}</label><div class="end"><button class="btn" data-close>${L("Abbrechen", "Cancel")}</button><button class="btn main" data-save>${L("Speichern", "Save")}</button></div></dialog>`;
   root.append(app); const $ = (s) => app.querySelector(s), view = $("main");
@@ -45,6 +45,9 @@ export function mount(root, opts) {
   const from = (r = S.range) => Math.max(0, N - 1 - r), span = () => D.dates.slice(from());
   const between = (s, a, b) => { while (a < b && s[a] == null) a++; return s[a] == null || s[b] == null ? null : s[b] - s[a]; };
   const total = (all, k) => D.dates.map((_, d) => { const v = all.map((t) => t.series[k][d]); return v.every((x) => x == null) ? null : v.reduce((a, b) => a + (b ?? 0), 0); });
+  // Tracks and sets may be recorded since different days. Add them up only from
+  // the day both are known, otherwise the later ones look like growth.
+  const sum = (k, view = "both") => { const parts = [view !== "sets" && D.tracks, view !== "tracks" && D.sets].filter((x) => x?.length).map((x) => total(x, k)); return D.dates.map((_, d) => (parts.length && parts.every((v) => v[d] != null) ? parts.reduce((a, v) => a + v[d], 0) : null)); };
   const gain = (s) => between(s, from(), N - 1);
   const prev = (s) => { const a = N - 1 - 2 * S.range; return a < 0 || s[a] == null ? null : between(s, a, N - 1 - S.range); };
   const daily = (s, a, b) => { const out = []; for (let d = a; d <= b; d++) out.push(s[d] == null || s[d - 1] == null ? null : s[d] - s[d - 1]); return out; };
@@ -84,6 +87,7 @@ export function mount(root, opts) {
   const search = (key, l) => `<label class="search" style="margin-left:auto">${icon("search")}<input type="search" data-q="${key}" aria-label="${l}" placeholder="${l}" value="${esc(S[key])}"></label>`;
   const byId = (id) => D.tracks.find((t) => t.id === id) ?? D.sets.find((t) => t.id === id), isSet = (t) => D.sets.includes(t), href = (id) => `#/${byId(id) && isSet(byId(id)) ? "sets" : "tracks"}/${encodeURIComponent(id)}`;
   const rate = (t) => { const p = last(t.series.plays), l = last(t.series.likes); return p && l != null ? (l / p) * 100 : null; };
+  const VIEWS = () => [["both", L("Beides", "Both")], ["tracks", L("Nur Tracks", "Tracks only")], ["sets", L("Nur Sets", "Sets only")]];
   const RANGE = () => seg("range", [[7, L("7 T", "7 d")], [30, L("30 T", "30 d")], [90, L("90 T", "90 d")]]);
   const CAUSE = (set) => `<p class="note">${L("Zusammenhang, keine Ursache", "Correlation, not cause")} · ${n((set ? D.scene.sets : D.scene).tracks)} ${set ? "Sets" : "Tracks"} ${L("von", "by")} ${n((set ? D.scene.sets : D.scene).artists)} Artists · ${day(D.scene.scanned_at)}</p>`;
   const NOSCENE = () => card("c12", D.scene_enabled ? WAIT() : empty(L("Der Szene-Radar ist in den Einstellungen der Integration aus.", "The scene radar is off in the settings of the integration.")));
@@ -137,7 +141,7 @@ export function mount(root, opts) {
 
   const pages = {
     home() {
-      const m = M[S.metric] ?? M.followers, s = m[2], old = S.mode === "day" && N - 1 - 2 * S.range >= 0;
+      const M = { followers: ["Follower", "reach", D.followers_series], ...Object.fromEntries([["plays", "Plays", "play"], ["likes", "Likes", "heart"], ["reposts", "Reposts", "repost"]].map(([k, l, ic]) => [k, [l, ic, sum(k, S.view)]])) }, m = M[S.metric] ?? M.followers, s = m[2], old = S.mode === "day" && N - 1 - 2 * S.range >= 0;
       const cur = S.mode === "sum" ? s.slice(from()) : daily(s, from() + 1, N - 1);
       const todo = [...D.tracks.filter((t) => t.mistake).map((t) => row(href(t.id), ico("warn", 1), `${esc(t.title)}: ${L("Tag getrennt", "split tag")}`, `${t.mistake.found.map(esc).join(" + ")} → ${esc(t.mistake.suggestion)}`, icon("right"))),
         ...(ready() ? [row("#/tags/changes", ico("wait"), L(`Tags ab ${day(ready())} ändern`, `Change tags from ${day(ready())}`), L("Vorher-Wert wird gemessen", "Measuring the baseline"), icon("right"))] : []),
@@ -145,12 +149,12 @@ export function mount(root, opts) {
         ...(() => { const f = flows(7).filter((x) => x.added || x.removed); return f.length ? [row("#/reach/lost", ico("reach"), L("Neu und weg in 7 Tagen", "New and gone in 7 days"), f.map((x) => `${KIND[x.kind][1]} ${[x.added && `+${n(x.added)}`, x.removed && `−${n(x.removed)}`].filter(Boolean).join(" ")}`).join(" · "), icon("right"))] : []; })(),
         ...(D.people ?? []).filter((x) => x.fresh).slice(0, 3).map((x) => row("#/reach/sup", ico("star"), `${esc(x.name)} ${L("ist neu dabei", "is new")}`, `${n(x.followers)} Follower`, icon("right"))),
         ...(D.playlists ?? []).filter((p) => p.suits && !p.own_tracks).slice(0, 2).map((p) => row("#/reach/lists", ico("list"), esc(p.title), L("Passende Playlist", "Matching playlist"), pill("", pc(p.fit))))].slice(0, 6);
-      const grown = N > 1, val = (t) => (grown ? gain(t.series.plays) : last(t.series.plays)) ?? 0, top = [...D.tracks].sort((a, b) => val(b) - val(a) || last(b.series.plays) - last(a.series.plays)), max = Math.max(1, ...top.map(val));
-      return { title: L("Überblick", "Overview"), tools: RANGE(), body: `<div class="grid stretch">
+      const grown = N > 1, val = (t) => (grown ? gain(t.series.plays) : last(t.series.plays)) ?? 0, shown = [...(S.view === "sets" ? [] : D.tracks), ...(S.view === "tracks" ? [] : D.sets)], what = { tracks: "Track", sets: "Set", both: "Upload" }[S.view], top = [...shown].sort((a, b) => val(b) - val(a) || last(b.series.plays) - last(a.series.plays)).slice(0, 10), max = Math.max(1, ...top.map(val));
+      return { title: L("Überblick", "Overview"), tools: RANGE(), body: `<div class="grid stretch">${D.sets.length ? `<div class="scope c12">${seg("view", VIEWS())}</div>` : ""}
         ${Object.entries(M).map(([k, [l, ic, v]]) => `<button class="card kpi c3" data-set="metric" data-val="${k}" aria-pressed="${S.metric === k}"><span class="l">${icon(ic)}${l}</span><b>${n(last(v))}</b>${delta(v)}</button>`).join("")}
         ${card("c8", head(m[0], "", seg("mode", [["sum", L("Gesamt", "Total")], ["day", L("Pro Tag", "Per day")]])) + chart([{ n: m[0], v: cur, c: "var(--accent)" }, ...(old ? [{ n: L("davor", "before"), v: daily(s, from() + 1 - S.range, N - 1 - S.range), c: "var(--muted)", dash: 1 }] : [])], { dates: S.mode === "sum" ? span() : span().slice(1), h: 290, zero: S.mode === "day", label: m[0] }) + (old ? `<div class="legend"><span><i class="dot" style="background:var(--accent)"></i>${L("jetzt", "now")}</span><span><i class="dot" style="background:var(--muted)"></i>${L("Zeitraum davor", "period before")}</span></div>` : ""))}
         ${card("c4", head(L("Jetzt dran", "Up next")) + (todo.length ? `<div class="rows">${todo.join("")}</div>` : empty(L("Gerade nichts zu tun.", "Nothing to do right now."))))}
-        ${card("c12", head(grown ? L("Was die Plays bringt", "What brings the plays") : L("Plays je Track", "Plays per track"), grown ? L("Neue Plays je Track im gewählten Zeitraum", "New plays per track in this period") : "") + `<div class="rows">${top.map((t) => `<a class="row" href="${href(t.id)}"><span class="t"><b>${esc(t.title)}</b><span class="share" style="display:block"><i style="width:${Math.max(0, (val(t) / max) * 100)}%"></i></span></span><b>${grown ? plus(val(t)) : n(val(t))}</b></a>`).join("")}</div>`)}</div>` };
+        ${card("c12", head(grown ? L("Was die Plays bringt", "What brings the plays") : L(`Plays je ${what}`, `Plays per ${what.toLowerCase()}`), (grown ? L("Neue Plays im gewählten Zeitraum.", "New plays in this period.") : "") + (shown.length > 10 ? ` ${L(`Die ersten 10 von ${shown.length}.`, `The first 10 of ${shown.length}.`)}` : "")) + `<div class="rows">${top.map((t) => `<a class="row" href="${href(t.id)}">${ico(isSet(t) ? "sets" : "tracks")}<span class="t"><b>${esc(t.title)}</b><span class="share" style="display:block"><i style="width:${Math.max(0, (val(t) / max) * 100)}%"></i></span></span><b>${grown ? plus(val(t)) : n(val(t))}</b></a>`).join("")}</div>`)}</div>` };
     },
     tracks: (id) => uploads(id, false),
     sets: (id) => uploads(id, true),
@@ -201,7 +205,7 @@ export function mount(root, opts) {
     reach(sub) {
       if (["sup", "fol", "place", "lists", "lost"].includes(sub)) S.reach = sub;
       const tools = seg("reach", [["sup", L("Unterstützer", "Supporters")], ["fol", "Follower"], ["place", L("Orte", "Places")], ["lists", "Playlists"], ["lost", L("Neu/Weg", "New/Gone")]], 1); let body;
-      const scope = D.sets.length ? `<div class="scope c12">${seg("scope", [["both", L("Beides", "Both")], ["tracks", L("Nur Tracks", "Tracks only")], ["sets", L("Nur Sets", "Sets only")]])}</div>` : "";
+      const scope = D.sets.length ? `<div class="scope c12">${seg("scope", VIEWS())}</div>` : "";
       const note = S.scope !== "tracks" && D.sets.length && D.people && !D.sets_loaded && ["sup", "fol", "place"].includes(S.reach) ? `<p class="note c12" style="margin:0">${NOSETS()}</p>` : "";
       if (S.reach === "sup" || S.reach === "fol") { if (!D.people) body = hidden(D.people_count); else {
         const all = D.people.map(summed), size = (a, b) => (b.followers ?? -1) - (a.followers ?? -1), find = search("supq", L("Name suchen", "Search name"));
@@ -225,7 +229,7 @@ export function mount(root, opts) {
     const one = id != null && byId(decodeURIComponent(id)); if (one) return track(one);
     const all = sets ? D.sets : D.tracks, key = sets ? "spick" : "pick";
     if (!all.length) return { title: sets ? "Sets" : "Tracks", tools: "", body: `<div class="grid">${card("c12", empty(sets ? L("Keine Sets gefunden. Was als Set zählt, legst du in den Einstellungen der Integration fest.", "No sets found. The settings of the integration decide what counts as a set.") : L("Keine Tracks gefunden.", "No tracks found.")))}</div>` };
-    const totals = sets ? [["plays", "play", "Plays"], ["likes", "heart", "Likes"], ["reposts", "repost", "Reposts"], ["comments", "chat", L("Kommentare", "Comments")]].map(([k, ic, l]) => { const v = total(all, k); return `<section class="card kpi c3"><span class="l">${icon(ic)}${l}</span><b>${n(last(v))}</b>${delta(v)}</section>`; }).join("") : "";
+    const totals = [["plays", "play", "Plays"], ["likes", "heart", "Likes"], ["reposts", "repost", "Reposts"], ["comments", "chat", L("Kommentare", "Comments")]].map(([k, ic, l]) => { const v = total(all, k); return `<section class="card kpi c3"><span class="l">${icon(ic)}${l}</span><b>${n(last(v))}</b>${delta(v)}</section>`; }).join("");
     const val = { plays: (t) => last(t.series.plays), gain: (t) => gain(t.series.plays), rate, ...Object.fromEntries(["likes", "reposts", "comments", "downloads"].map((k) => [k, (t) => last(t.series[k])])) };
     const list = [...all].sort((a, b) => ((val[S.sort](a) ?? -1) - (val[S.sort](b) ?? -1)) * S.dir), on = all.filter((t) => S[key].includes(t.id));
     const rel = (s) => { const c = s.slice(from()), b = c.find((v) => v != null); return c.map((v) => (v == null ? null : v - b)); };
@@ -270,8 +274,6 @@ export function mount(root, opts) {
   }
   function update(data) {
     D = data; N = D.dates.length; for (const all of [D.tracks, D.sets]) all.forEach((t, k) => { t.color = COLORS[k % COLORS.length]; t.add ??= []; t.bad ??= []; }); D.frozen_names = !!opts.frozen;
-    const sum = (k) => total(D.tracks, k);
-    M = { followers: ["Follower", "reach", D.followers_series], plays: ["Plays", "play", sum("plays")], likes: ["Likes", "heart", sum("likes")], reposts: ["Reposts", "repost", sum("reposts")] };
     for (const [key, all] of [["pick", D.tracks], ["spick", D.sets]]) S[key] ??= [...all].sort((a, b) => (last(b.series.plays) ?? 0) - (last(a.series.plays) ?? 0)).slice(0, 3).map((t) => t.id); render();
   }
   const hint = (e) => { bubble?.remove(); bubble = null; if (!e) return; bubble = document.createElement("div"); bubble.className = "bubble"; bubble.textContent = e.dataset.tip; app.append(bubble); const r = e.getBoundingClientRect(), b = bubble.getBoundingClientRect(); bubble.style.left = `${Math.max(8, Math.min(innerWidth - b.width - 8, r.left + r.width / 2 - b.width / 2))}px`; bubble.style.top = `${r.bottom + b.height + 12 > innerHeight ? r.top - b.height - 8 : r.bottom + 8}px`; };
