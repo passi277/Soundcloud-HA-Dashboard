@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.6.0.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.7.0.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -27,6 +27,8 @@ Genres.
 | Neue und entfernte Likes, Reposts, Kommentare und Follower: dieselben Kennungen mit Datum | lokal in Home Assistant | 90 Tage (einstellbar) |
 | Namen dazu, einzeln abgerufen | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Eigene Sets: Kennung und tägliche Zähler | lokal in Home Assistant | 400 Tage |
+| Eigene Tracks: Kennung und die gewählte Art (Edit oder Original) | lokal in Home Assistant | bis der Track verschwindet und eine neue Wahl folgt, spätestens beim Entfernen der Integration |
+| Rangliste der treuesten Unterstützer: Punkte aus Likes, Reposts und Kommentaren je Account | nur im Arbeitsspeicher, beim Öffnen der Seite berechnet | keine Speicherung |
 | Kommentar-Hotspots der eigenen Sets: nur Position und Anzahl | lokal in Home Assistant | bis zum nächsten Abruf |
 | Eigene Releases: Kennung, Startzeit und Zähler der ersten 30 Tage | lokal in Home Assistant | bis 30 Tage nachdem der Upload verschwunden ist |
 | Szene-Radar: gefundene Tracks anderer Artists mit Titel, Tags, Zählern, Kennung und Followerzahl, ohne Namen | nur im Arbeitsspeicher | während des Suchlaufs |
@@ -41,7 +43,7 @@ Aktion. Wer diese Antwort in eigenen Automationen oder Nachrichten verwendet, sp
 sie womöglich selbst.
 
 Die Auswertungsseite schickt diese Daten nur an den Browser angemeldeter Administratoren
-und speichert dort nichts. Ein Export entsteht nur per Klick. Namen von Unterstützern und
+und speichert dort nur die Wahl von hellem oder dunklem Design. Eingaben im Upload-Planer werden nicht gespeichert. Ein Export entsteht nur per Klick. Namen von Unterstützern und
 Followern sind darin nur auf Wunsch enthalten, Titel gefundener Playlists immer. Für die
 gespeicherte Datei, ihre Weitergabe und ihre Löschung ist verantwortlich, wer sie
 exportiert.
@@ -53,5 +55,5 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts und Kennungen, die Zähler der Sets und Releases, die Szene-Auswertung und der Tag-Verlauf gelöscht.
+gemerkte Accounts und Kennungen, die Zähler der Sets und Releases, die gewählten Track-Arten, die Szene-Auswertung und der Tag-Verlauf gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

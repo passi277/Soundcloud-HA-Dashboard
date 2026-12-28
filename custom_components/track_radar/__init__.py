@@ -11,6 +11,7 @@ from homeassistant.helpers.typing import ConfigType
 from .api import LikesBudget, RadarClient, TokenManager
 from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
+from .kinds import TrackKinds
 from .page import async_hide_panel, async_setup_page, async_show_panel
 from .playlist_coordinator import PlaylistsCoordinator
 from .scene_coordinator import SceneCoordinator
@@ -18,6 +19,7 @@ from .services import async_setup_services
 from .supporter_coordinator import SupportersCoordinator
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+STORES = ("token", "supporters", "scene", "history", "sets", "releases", "kinds")
 PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 
@@ -78,7 +80,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         hass, entry, client, counters, scene_store, await scene_store.async_load()
     )
     playlists = PlaylistsCoordinator(hass, entry, client, counters, scene.settings)
-    entry.runtime_data = TrackRadarData(client, counters, supporters, scene, playlists)
+    kinds_store = _store(hass, entry.entry_id, "kinds")
+    kinds = TrackKinds(kinds_store, await kinds_store.async_load())
+    entry.runtime_data = TrackRadarData(
+        client, counters, supporters, scene, playlists, kinds
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_show_panel(hass)
@@ -108,7 +114,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:
     """Delete everything that was stored for the entry."""
-    for name in ("token", "supporters", "scene", "history", "sets", "releases"):
+    for name in STORES:
         await _store(hass, entry.entry_id, name).async_remove()
 
 

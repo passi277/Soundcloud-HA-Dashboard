@@ -18,6 +18,9 @@ from .selection import contains_word
 LIKES = "likes"
 REPOSTS = "reposts"
 
+# A single like is not enough for the ranking.
+MIN_POINTS = 2
+
 # (track URN, kind) -> accounts
 type AccountLists = Mapping[tuple[str, str], Iterable[Account]]
 
@@ -101,6 +104,36 @@ def superfans(supporters: Iterable[Supporter], min_tracks: int) -> list[Supporte
     return sorted(
         (s for s in supporters if len(s.tracks) >= min_tracks),
         key=lambda s: (-len(s.tracks), *s.sort_key),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Ranked:
+    """What an account did for the tracks, in numbers."""
+
+    account: Supporter
+    commented: int
+    tracks: int
+    points: int
+
+
+def best_supporters(
+    supporters: Iterable[Supporter], commented: Mapping[str, set[str]]
+) -> list[Ranked]:
+    """Rank accounts by what they do, not by how large they are.
+
+    Each counts once per track. A repost is seen by others and costs the most
+    commitment, a like the least.
+    """
+    rows = []
+    for account in supporters:
+        comments = commented.get(account.urn, set())
+        points = 3 * len(account.reposted) + 2 * len(comments) + len(account.liked)
+        if points >= MIN_POINTS:
+            tracks = len(account.tracks | comments)
+            rows.append(Ranked(account, len(comments), tracks, points))
+    return sorted(
+        rows, key=lambda r: (-r.points, -r.tracks, r.account.username.casefold())
     )
 
 

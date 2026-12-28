@@ -39,6 +39,7 @@ from .selection import is_selected
 from .tag_history import TagHistory
 
 if TYPE_CHECKING:
+    from .kinds import TrackKinds
     from .playlist_coordinator import PlaylistsCoordinator
     from .scene_coordinator import SceneCoordinator
     from .supporter_coordinator import SupportersCoordinator
@@ -57,6 +58,7 @@ class TrackRadarData:
     supporters: SupportersCoordinator
     scene: SceneCoordinator
     playlists: PlaylistsCoordinator
+    kinds: TrackKinds
 
 
 type TrackRadarConfigEntry = ConfigEntry[TrackRadarData]

@@ -22,7 +22,7 @@ from .api import FoundTrack, Track
 from .selection import is_selected
 
 # Raise this when the report changes, so that old ones are not used any more.
-REPORT_VERSION = 2
+REPORT_VERSION = 3
 
 MIN_AGE_DAYS = 14
 MIN_TRACKS = 15
@@ -41,6 +41,11 @@ TOO_FEW = "too_little_data"
 # A niche tag is used by at most this share of the artists.
 NICHE_SHARE = 0.05
 DIFFERENT = "different"
+
+# What an upload is. The tags that work differ between them.
+EDIT = "edit"
+ORIGINAL = "original"
+SET = "set"
 
 # Trends compare the latest uploads with the ones before.
 RECENT_DAYS = 60
@@ -108,6 +113,10 @@ class _Sample:
     score: float = 0.0
 
 
+# A sample without its score, the row of the regression and its value
+type _Raw = tuple[_Sample, list[float], float]
+
+
 def tag_key(tag: str) -> str:
     """Return what makes two tags equal: case and a leading # do not matter.
 
@@ -123,6 +132,11 @@ def track_tags(track: Track) -> dict[str, str]:
         if key := tag_key(tag):
             tags.setdefault(key, " ".join(tag.lstrip("#").split()))
     return tags
+
+
+def is_edit(title: str) -> bool:
+    """Return whether a title names an edit, remix, bootleg or the like."""
+    return bool(_EDIT.search(title))
 
 
 def edit_template(title: str) -> str | None:
@@ -273,12 +287,13 @@ def _collect(
     own_urn: str,
     now: datetime,
     tz: tzinfo,
-) -> tuple[list[_Sample], dict[str, int]]:
-    """Pick the usable tracks and count why the others are not used."""
+) -> tuple[list[_Sample], list[_Sample], dict[str, int]]:
+    """Pick the usable tracks and sets, and count why the others are not used."""
     terms = _terms(settings)
     unique = {item.track.urn: item for item in found}
     counts: Counter[str] = Counter()
-    raw: list[tuple[_Sample, list[float], float]] = []
+    raw: list[_Raw] = []
+    raw_sets: list[_Raw] = []
     for item in unique.values():
         track = item.track
         created = parse_time(track.created_at)
@@ -292,14 +307,19 @@ def _collect(
             counts["outside_period"] += 1
         elif age < MIN_AGE_DAYS:
             counts["too_new"] += 1
-        elif not is_selected(track, settings.excluded_words, settings.max_minutes):
-            counts["sets"] += 1
-        elif track.plays is None or item.artist_followers is None:
-            counts["hidden_numbers"] += 1
-        elif track.bpm is not None and not _in_range(track.bpm, settings):
-            counts["other_bpm"] += 1
         else:
-            counts["without_bpm" if track.bpm is None else "with_bpm"] += 1
+            is_set = not is_selected(
+                track, settings.excluded_words, settings.max_minutes
+            )
+            counts["sets"] += is_set
+            if track.plays is None or item.artist_followers is None:
+                counts["hidden_numbers"] += not is_set
+                continue
+            if track.bpm is not None and not _in_range(track.bpm, settings):
+                counts["other_bpm"] += not is_set
+                continue
+            if not is_set:
+                counts["without_bpm" if track.bpm is None else "with_bpm"] += 1
             sample = _Sample(
                 artist=item.artist_urn,
                 followers=item.artist_followers,
@@ -312,11 +332,13 @@ def _collect(
                 bpm=_full_tempo(track.bpm, settings),
                 created=created.astimezone(tz),
                 age=age,
-                edit=bool(_EDIT.search(track.title)),
+                edit=is_edit(track.title),
                 template=edit_template(track.title),
             )
             size = math.log(item.artist_followers + 1)
-            raw.append((sample, [1.0, size, math.log(age)], math.log(track.plays + 1)))
+            (raw_sets if is_set else raw).append(
+                (sample, [1.0, size, math.log(age)], math.log(track.plays + 1))
+            )
 
     names = [
         "with_bpm",
@@ -331,21 +353,25 @@ def _collect(
     ]
     summary = {"found": len(unique), "used": len(raw)}
     summary |= {name: counts[name] for name in names}
+    return _scored(raw), _scored(raw_sets), summary
+
+
+def _scored(raw: list[_Raw]) -> list[_Sample]:
+    """Compare the plays with what is usual for this age and size."""
     if not raw:
-        return [], summary
+        return []
     per_artist = Counter(sample.artist for sample, _, _ in raw)
     model = fit(
         [row for _, row, _ in raw],
         [value for _, _, value in raw],
         [1 / per_artist[sample.artist] for sample, _, _ in raw],
     )
-    samples = [
+    return [
         replace(
             sample, score=value - sum(a * b for a, b in zip(model, row, strict=True))
         )
         for sample, row, value in raw
     ]
-    return samples, summary
 
 
 def _full_tempo(bpm: float | None, settings: SceneSettings) -> float | None:
@@ -401,6 +427,7 @@ def _tag_rows(samples: Sequence[_Sample], center: float) -> list[dict[str, Any]]
                     for other, users in together.items()
                     if len(users) >= 3
                 },
+                "bpm": _tempo_range(by_tag[key]),
                 # How often the rarer word stands alone, to find split tags.
                 "single_words": min(len(by_tag.get(word, ())) for word in words)
                 if len(words) == 2
@@ -408,6 +435,37 @@ def _tag_rows(samples: Sequence[_Sample], center: float) -> list[dict[str, Any]]
             }
         )
     return sorted(rows, key=lambda row: (-row["good_share"], -row["tracks"]))
+
+
+def _tempo_range(samples: Iterable[_Sample]) -> list[int] | None:
+    """Return the tempo of the middle 80 % of the tracks."""
+    tempos = sorted(s.bpm for s in samples if s.bpm is not None)
+    if len(tempos) < MIN_TRACKS:
+        return None
+    cut = len(tempos) // 10
+    return [round(tempos[cut]), round(tempos[-1 - cut])]
+
+
+def _kind(samples: list[_Sample], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Describe how the tags do among edits only, or among originals only."""
+    medians = _artist_medians(samples)
+    result: dict[str, Any] = {
+        "tracks": len(samples),
+        "artists": len(medians),
+        "tags": {},
+    }
+    if len(samples) < MIN_SAMPLE:
+        return result
+    center = median(medians.values())
+    for row in rows:
+        group = [s for s in samples if row["key"] in s.tags]
+        found = _performance(group, center)
+        result["tags"][row["key"]] = {
+            "share": round(found["artists"] / len(medians), 3),
+            "ratio": found["ratio"],
+            "status": found["status"],
+        }
+    return result
 
 
 def _values(values: list[float]) -> dict[str, Any]:
@@ -666,7 +724,7 @@ def evaluate(
     tz: tzinfo,
 ) -> dict[str, Any]:
     """Return the report. It contains totals only, no artists and no tracks."""
-    samples, summary = _collect(found, settings, own_urn, now, tz)
+    samples, sets, summary = _collect(found, settings, own_urn, now, tz)
     medians = _artist_medians(samples)
     report: dict[str, Any] = {
         "sample": {**summary, "artists": len(medians)},
@@ -676,6 +734,14 @@ def evaluate(
         "peers": None,
         "trends": None,
         "combos": [],
+        "kinds": {},
+        "sets": {
+            "tracks": len(sets),
+            "artists": len(set_medians := _artist_medians(sets)),
+            "tags": _tag_rows(sets, median(set_medians.values()))
+            if len(sets) >= MIN_SAMPLE
+            else [],
+        },
     }
     if len(samples) < MIN_SAMPLE:
         return report
@@ -684,6 +750,10 @@ def evaluate(
     report["tags"] = _tag_rows(samples, center)
     report["peers"] = _peers(samples, center)
     report["trends"] = _trends(samples)
+    report["kinds"] = {
+        EDIT: _kind([s for s in samples if s.edit], report["tags"]),
+        ORIGINAL: _kind([s for s in samples if not s.edit], report["tags"]),
+    }
     report["combos"] = _combos(samples, center, report["tags"])
     return report
 

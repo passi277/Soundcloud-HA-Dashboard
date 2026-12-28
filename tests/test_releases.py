@@ -1,4 +1,4 @@
-"""Release comparison, planned tags, new entries and the second look."""
+"""Release comparison, new entries and the second look."""
 
 from datetime import timedelta
 import json
@@ -10,11 +10,9 @@ from custom_components.track_radar.api import Track
 from custom_components.track_radar.page import async_page_data
 from custom_components.track_radar.releases import ReleaseLog
 from custom_components.track_radar.removals import Entry, PresenceLog
-from custom_components.track_radar.tag_advice import check_tags
 from homeassistant.util import dt as dt_util
 
 from .fakes import USER, FakeResponse, account, page, track
-from .test_scene import scene, serve
 
 NOW = dt_util.parse_datetime("2026-05-01T08:00:00+00:00")
 DAY = timedelta(days=1)
@@ -104,35 +102,6 @@ def test_unconfirmed_lists():
 async def start(hass, entry):
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-
-
-async def test_check_of_planned_tags(hass, hass_ws_client, session, entry):
-    serve(session, scene(dt_util.utcnow()))
-    await start(hass, entry)
-    client = await hass_ws_client(hass)
-
-    async def check(tags):
-        await client.send_json_auto_id({"type": "track_radar/check", "tags": tags})
-        return await client.receive_json()
-
-    result = (await check("#Schranz, Hard,Techno, schranz, Invented Tag"))["result"]
-    assert [t["tag"] for t in result["tags"]] == [
-        "Schranz",
-        "Hard",
-        "Techno",
-        "Invented Tag",
-    ]
-    assert [t["split"] for t in result["tags"]] == [False, True, True, False]
-    assert result["tags"][3]["status"] == "too_little_data"
-    assert "Hard Techno" in [t["tag"] for t in result["add"]]
-    # Written like in the tag field.
-    written = (await check('Schranz "Hard Techno"'))["result"]
-    assert [t["tag"] for t in written["tags"]] == ["Schranz", "Hard Techno"]
-    assert (await check(""))["result"]["tags"] == []
-
-    assert check_tags(entry.runtime_data.scene.data, "a,,b")["tags"][1]["tag"] == "b"
-    entry.runtime_data.scene.data = None
-    assert (await check("Schranz"))["error"]["code"] == "not_loaded"
 
 
 async def test_second_look_reads_only_what_is_missing(hass, session, entry, freezer):

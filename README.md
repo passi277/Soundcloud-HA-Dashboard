@@ -46,8 +46,18 @@ den ersten 25 Zeilen der Sensoren.
   1, 7 und 30 Tagen neben dem Median deiner früheren Releases. Das geht nur für Uploads,
   die nach der Installation erscheinen, und bewertet wird erst ab drei früheren Releases.
   Das Alter zählt ab dem Moment, in dem ein Upload öffentlich auftaucht.
-- **Tags → Upload** prüft geplante Tags vor dem Upload: Tag-Fehler, bessere Tags aus der
-  Szene und der beste Wochentag. Die Eingabe wird nicht gespeichert und nicht verschickt.
+- **5 beste Tags** (unter Tags → Tipps und bei jedem Track und Set): Edits/Remixe und
+  Originale werden getrennt ausgewertet, Sets nur mit anderen Sets verglichen. Was ein Track
+  ist, liest die Integration aus dem Titel; du kannst es umstellen, das wird gemerkt.
+- **Tags → Upload** schlägt die 5 besten Tags für einen geplanten Track vor: aus Titel, Art,
+  BPM, Free Download und Klang. Eigene Ideen werden mitgeprüft, dazu kommt der beste
+  Wochentag. Die Eingabe geht nur an dein Home Assistant und wird nicht gespeichert.
+- **Treueste Unterstützer** (unter Reichweite) zählt, wer am meisten für deine Tracks tut,
+  egal wie groß der Account ist: je Track Repost 3 Punkte, Kommentar 2, Like 1. Sets zählen
+  nicht mit. Wer nur kommentiert, erscheint nur, wenn sein Name aus einer anderen Liste
+  bekannt ist.
+- **Hell und dunkel:** Die Seite folgt Home Assistant. Der Knopf mit Mond oder Sonne stellt
+  sie um, das merkt sich der jeweilige Browser.
 - Die Listen der Sets werden einmal am Tag gelesen, auch wenn Home Assistant öfter neu
   startet. Bis dahin fehlen nach einem Neustart die Namen bei den Sets.
 - „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
@@ -129,8 +139,10 @@ außerdem etwa jedes zwanzigste nur durch Zufall auffällig aus.
 - **Vergleichsgruppe** (`peers` an „Szene-Tracks“): Artists mit 300 bis 2.000 Followern
   und mindestens 2 Tracks. Das beste Viertel wird mit dem Rest verglichen: Anzahl Tags,
   Länge, Free Download, Tags. Dazu die Leistung je Wochentag (0 = Montag).
-- **Tag-Empfehlungen:** je eigenem Track bis zu 12 Tags. Gibt es weniger als 8 sinnvolle,
-  bleibt die Liste kürzer (`enough: false`). Nimm nur Tags, die wirklich passen.
+- **Tag-Empfehlungen:** je eigenem Track die 5 besten Tags, passend zu Edit oder Original.
+  Gibt es weniger sinnvolle, bleibt die Liste kürzer (`enough: false`). Tags, die nicht
+  stimmen können, fallen weg: „Edit“ bei einem Original, fremde BPM-Zahlen, alte Jahre,
+  „Free Download“ ohne Hinweis darauf. Nimm trotzdem nur Tags, die wirklich passen.
 - **Tag-Fehler:** zwei benachbarte Einzel-Tags, die zusammen ein häufigeres Tag ergeben,
   zum Beispiel „Hard“ und „Techno“. „Hard Techno“ und „Hardtechno“ sind verschiedene Tags.
 

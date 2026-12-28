@@ -23,8 +23,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOGGER
 from .counter_log import COUNTERS
-from .scene import DIFFERENT, niches
-from .tag_advice import advise, check_tags, combo_table, tag_table
+from .scene import DIFFERENT, EDIT, ORIGINAL, SET, niches
+from .tag_advice import advise, combo_table, plan_tags, style_choices, tag_table
 
 if TYPE_CHECKING:
     from .api import Track
@@ -38,6 +38,7 @@ FILES = Path(__file__).parent / "frontend"
 HISTORY = timedelta(days=400)
 # The page shows the latest new entries by name, and numbers for all of them.
 MAX_NEW = 500
+MAX_RANKED = 50
 
 
 async def async_setup_page(hass: HomeAssistant) -> None:
@@ -48,7 +49,8 @@ async def async_setup_page(hass: HomeAssistant) -> None:
         [StaticPathConfig(f"/{DOMAIN}/{version}", str(FILES), True)]
     )
     websocket_api.async_register_command(hass, ws_page)
-    websocket_api.async_register_command(hass, ws_check)
+    websocket_api.async_register_command(hass, ws_plan)
+    websocket_api.async_register_command(hass, ws_kind)
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
@@ -117,27 +119,68 @@ async def ws_page(
     connection.send_result(msg["id"], result)
 
 
+def _wanted(hass: HomeAssistant, msg: dict[str, Any]) -> TrackRadarConfigEntry | None:
+    wanted = msg.get("entry_id")
+    return next((e for e in _loaded(hass) if wanted in (None, e.entry_id)), None)
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): f"{DOMAIN}/check",
-        vol.Required("tags"): vol.All(str, vol.Length(max=1000)),
+        vol.Required("type"): f"{DOMAIN}/plan",
+        vol.Optional("title"): vol.All(str, vol.Length(max=300)),
+        vol.Optional("kind"): vol.In((EDIT, ORIGINAL, SET)),
+        vol.Optional("bpm"): vol.All(vol.Coerce(float), vol.Range(min=60, max=300)),
+        vol.Optional("free"): bool,
+        vol.Optional("styles"): vol.All(
+            [vol.All(str, vol.Length(max=100))], vol.Length(max=30)
+        ),
+        vol.Optional("tags"): vol.All(str, vol.Length(max=1000)),
         vol.Optional("entry_id"): str,
     }
 )
 @callback
-def ws_check(
+def ws_plan(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Judge the tags of a track before its upload. Nothing is stored."""
-    wanted = msg.get("entry_id")
-    entry = next((e for e in _loaded(hass) if wanted in (None, e.entry_id)), None)
+    """Suggest the tags of a track before its upload. Nothing is stored."""
+    entry = _wanted(hass, msg)
     if entry is None or not (report := entry.runtime_data.scene.data):
         connection.send_error(msg["id"], "not_loaded", "No scene data yet")
         return
-    connection.send_result(msg["id"], check_tags(report, msg["tags"]))
+    keys = ("title", "kind", "bpm", "free", "styles", "tags")
+    connection.send_result(
+        msg["id"], plan_tags(report, **{key: msg[key] for key in keys if key in msg})
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/kind",
+        vol.Required("track"): str,
+        vol.Required("kind"): vol.In((EDIT, ORIGINAL)),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_kind(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember what a track is and return the tags that follow from it."""
+    entry = _wanted(hass, msg)
+    tracks = entry.runtime_data.counters.data.tracks if entry else {}
+    if entry is None or (track := tracks.get(msg["track"])) is None:
+        connection.send_error(msg["id"], "not_found", "Unknown track")
+        return
+    data = entry.runtime_data
+    await data.kinds.async_choose(track.urn, msg["kind"], tracks)
+    data.scene.async_update_listeners()
+    connection.send_result(msg["id"], _advice(data.scene.data, track, msg["kind"]))
 
 
 async def _async_history(
@@ -220,7 +263,9 @@ def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
             "artists": report["sample"]["artists"],
             "coverage": report.get("coverage"),
             "scanned_at": report.get("scanned_at"),
+            "sets": {key: report["sets"][key] for key in ("tracks", "artists")},
         },
+        "styles": style_choices(report),
         "tags": [
             row | {"niche": source["key"] in niche}
             for row, source in zip(
@@ -263,6 +308,25 @@ def _upload(
             {"at": spot.start_ms // 1000, "people": spot.people}
             for spot in hotspots.get(track.urn, ())
         ],
+    }
+
+
+def _advice(
+    report: dict[str, Any] | None, track: Track, kind: str | None
+) -> dict[str, Any]:
+    """Describe the best tags of an upload and what is wrong with the present ones."""
+    (advice,) = advise(report, [track], {track.urn: kind} if kind else None)
+    mistakes = advice["mistakes"]
+    known = report and (report["sets"]["tags"] if kind == SET else report["tags"])
+    return {
+        "kind": advice["kind"],
+        "bad": [tag for m in mistakes for tag in m["found"]]
+        + [row["tag"] for row in advice["review"]],
+        "add": [
+            row["tag"] for row in advice["tags"] if not row["reason"].startswith("keep")
+        ],
+        "tip": [row["tag"] for row in advice["tags"]] if known else None,
+        "mistake": mistakes[0] if mistakes else None,
     }
 
 
@@ -347,24 +411,12 @@ async def async_page_data(
     dates, series = await _async_history(hass, current, logged)
 
     report = data.scene.data
-    rows = []
-    for track in tracks:
-        advice = advise(report, [track])[0]
-        mistakes = advice["mistakes"]
-        rows.append(
-            _upload(track, series, supporters.hotspots if supporters else {})
-            | {
-                "bad": [tag for m in mistakes for tag in m["found"]]
-                + [row["tag"] for row in advice["review"]],
-                "add": [
-                    row["tag"]
-                    for row in advice["tags"]
-                    if not row["reason"].startswith("keep")
-                ],
-                "tip": [row["tag"] for row in advice["tags"]] if report else None,
-                "mistake": mistakes[0] if mistakes else None,
-            }
-        )
+    chosen = data.kinds.chosen
+    rows = [
+        _upload(track, series, supporters.hotspots if supporters else {})
+        | _advice(report, track, chosen.get(track.urn))
+        for track in tracks
+    ]
 
     now = dt_util.utcnow()
     history = data.counters.history
@@ -380,9 +432,11 @@ async def async_page_data(
         "tracks": rows,
         "sets": [
             _upload(track, series, supporters.set_hotspots if supporters else {})
+            | _advice(report, track, SET)
             for track in sets
         ],
         "supporters": None,
+        "best_supporters": None,
         "set_supporters": None,
         "releases": data.counters.releases.report(counters.tracks)
         + data.counters.releases.report(counters.sets),
@@ -411,6 +465,20 @@ async def async_page_data(
         sample = supporters.places
         result |= {
             "supporters": _supporters(supporters.known, fresh),
+            "best_supporters": [
+                {
+                    "name": row.account.username,
+                    "url": row.account.permalink_url,
+                    "followers": row.account.followers,
+                    "likes": len(row.account.liked),
+                    "reposts": len(row.account.reposted),
+                    "comments": row.commented,
+                    "tracks": row.tracks,
+                    "points": row.points,
+                    "follows": follows,
+                }
+                for row, follows in data.supporters.ranking(MAX_RANKED)
+            ],
             "set_supporters": None
             if supporters.set_supporters is None
             else _supporters(supporters.set_supporters, set()),

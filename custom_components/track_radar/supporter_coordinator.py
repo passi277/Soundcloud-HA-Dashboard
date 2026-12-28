@@ -48,8 +48,10 @@ from .removals import Entry, PresenceLog
 from .supporters import (
     LIKES,
     REPOSTS,
+    Ranked,
     SeenAccounts,
     Supporter,
+    best_supporters,
     is_excluded,
     merge,
     superfans,
@@ -409,6 +411,32 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             urn: Person(account, False)
             for urn, account in self._known_accounts().items()
         } | self.people
+
+    def ranking(self, limit: int) -> list[tuple[Ranked, bool]]:
+        """Return the accounts that do the most and whether they follow."""
+        if self.data is None:
+            return []
+        own_urn = self._counters.data.profile.urn
+        commented: dict[str, set[str]] = {}
+        for urn in self._counters.data.tracks:
+            if listing := self._comments.get(urn):
+                for mark in listing.items:
+                    commented.setdefault(mark.user_urn, set()).add(urn)
+        accounts = dict(self.data.all)
+        # Comments come without a name, which only the other lists can tell.
+        for urn, account in self._known_accounts().items():
+            if (
+                urn in commented
+                and urn not in accounts
+                and urn != own_urn
+                and not is_excluded(account, self._excluded)
+            ):
+                accounts[urn] = Supporter(
+                    urn, account.username, account.permalink_url, account.followers
+                )
+        follow = {a.urn for a in self._followers.items} if self._followers else set()
+        ranked = best_supporters(accounts.values(), commented)[:limit]
+        return [(row, row.account.urn in follow) for row in ranked]
 
     def _known_accounts(self) -> dict[str, Account]:
         lists = [*self._accounts.values()]

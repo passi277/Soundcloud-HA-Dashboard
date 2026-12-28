@@ -60,9 +60,12 @@ class SupporterSensorDescription(SensorEntityDescription):
 class SceneSensorDescription(SensorEntityDescription):
     """Describes a sensor about the scene."""
 
-    # Both get the last report, if there is one, and the user's own tracks.
-    value_fn: Callable[[dict[str, Any] | None, list[Track]], int | None]
-    attributes_fn: Callable[[dict[str, Any] | None, list[Track]], dict[str, Any]]
+    # Both get the last report, if there is one, the user's own tracks and what
+    # the user chose them to be.
+    value_fn: Callable[[dict[str, Any] | None, list[Track], dict[str, str]], int | None]
+    attributes_fn: Callable[
+        [dict[str, Any] | None, list[Track], dict[str, str]], dict[str, Any]
+    ]
 
 
 # Counters use TOTAL and not TOTAL_INCREASING: they can drop, for example when
@@ -177,8 +180,10 @@ SCENE_SENSORS = (
         key="scene_tracks",
         translation_key="scene_tracks",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda report, tracks: report["sample"]["used"] if report else None,
-        attributes_fn=lambda report, tracks: (
+        value_fn=lambda report, tracks, kinds: (
+            report["sample"]["used"] if report else None
+        ),
+        attributes_fn=lambda report, tracks, kinds: (
             {
                 key: report[key]
                 for key in ("scanned_at", "coverage", "sample", "bpm_missing", "peers")
@@ -190,16 +195,16 @@ SCENE_SENSORS = (
     SceneSensorDescription(
         key="scene_tags",
         translation_key="scene_tags",
-        value_fn=lambda report, tracks: len(report["tags"]) if report else None,
-        attributes_fn=lambda report, tracks: {
+        value_fn=lambda report, tracks, kinds: len(report["tags"]) if report else None,
+        attributes_fn=lambda report, tracks, kinds: {
             "rows": _tag_check(report, tracks) if report else []
         },
     ),
     SceneSensorDescription(
         key="niche_tags",
         translation_key="niche_tags",
-        value_fn=lambda report, tracks: len(niches(report)) if report else None,
-        attributes_fn=lambda report, tracks: {
+        value_fn=lambda report, tracks, kinds: len(niches(report)) if report else None,
+        attributes_fn=lambda report, tracks, kinds: {
             "rows": tag_table({"tags": niches(report)}, tracks)[:MAX_ROWS]
             if report
             else []
@@ -208,31 +213,33 @@ SCENE_SENSORS = (
     SceneSensorDescription(
         key="tag_suggestions",
         translation_key="tag_suggestions",
-        value_fn=lambda report, tracks: (
+        value_fn=lambda report, tracks, kinds: (
             sum(
                 any(not tag["reason"].startswith("keep") for tag in row["tags"])
-                for row in advise(report, tracks)
+                for row in advise(report, tracks, kinds)
             )
             if report
             else None
         ),
-        attributes_fn=lambda report, tracks: {
-            "rows": advise(report, tracks)[:MAX_ROWS] if report else []
+        attributes_fn=lambda report, tracks, kinds: {
+            "rows": advise(report, tracks, kinds)[:MAX_ROWS] if report else []
         },
     ),
     SceneSensorDescription(
         key="tag_trends",
         translation_key="tag_trends",
-        value_fn=lambda report, tracks: (
+        value_fn=lambda report, tracks, kinds: (
             len(report["trends"]["tags"]) if report and report["trends"] else None
         ),
-        attributes_fn=lambda report, tracks: _trends(report),
+        attributes_fn=lambda report, tracks, kinds: _trends(report),
     ),
     SceneSensorDescription(
         key="tag_combos",
         translation_key="tag_combos",
-        value_fn=lambda report, tracks: len(report["combos"]) if report else None,
-        attributes_fn=lambda report, tracks: {
+        value_fn=lambda report, tracks, kinds: (
+            len(report["combos"]) if report else None
+        ),
+        attributes_fn=lambda report, tracks, kinds: {
             "rows": combo_table(report, tracks) if report else []
         },
     ),
@@ -240,8 +247,8 @@ SCENE_SENSORS = (
     SceneSensorDescription(
         key="tag_mistakes",
         translation_key="tag_mistakes",
-        value_fn=lambda report, tracks: len(_mistakes(report, tracks)),
-        attributes_fn=lambda report, tracks: {
+        value_fn=lambda report, tracks, kinds: len(_mistakes(report, tracks)),
+        attributes_fn=lambda report, tracks, kinds: {
             "rows": _mistakes(report, tracks)[:MAX_ROWS]
         },
     ),
@@ -459,9 +466,12 @@ class SceneSensor(CoordinatorEntity[SceneCoordinator], SensorEntity):
     def _update(self) -> None:
         report = self.coordinator.data
         tracks = list(self._counters.data.tracks.values())
-        self._attr_native_value = self.entity_description.value_fn(report, tracks)
+        kinds = self.coordinator.config_entry.runtime_data.kinds.chosen
+        self._attr_native_value = self.entity_description.value_fn(
+            report, tracks, kinds
+        )
         self._attr_extra_state_attributes = self.entity_description.attributes_fn(
-            report, tracks
+            report, tracks, kinds
         )
 
 

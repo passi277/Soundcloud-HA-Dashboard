@@ -28,13 +28,14 @@ class TrackRadarPanel extends HTMLElement {
     if (!el) { el = document.createElement("div"); el.className = "app message"; el.style.cssText = "display:grid;place-items:center;padding:24px;text-align:center"; this.shadowRoot.append(el); }
     el.textContent = text;
   }
+  _call(type, data) { return this._hass.callWS({ type: `track_radar/${type}`, ...data, ...(this._entry ? { entry_id: this._entry } : {}) }); }
   async _load() {
     const de = this._hass.language?.startsWith("de"); let data;
-    try { data = await this._hass.callWS({ type: "track_radar/page", ...(this._entry ? { entry_id: this._entry } : {}) }); }
+    try { data = await this._call("page"); }
     catch (err) { if (!this._page && this._started) this._message(err?.code === "not_loaded" ? (de ? "Track Radar startet noch. Die Seite versucht es gleich wieder." : "Track Radar is still starting. The page will try again.") : de ? "Die Daten konnten nicht geladen werden. Die Seite versucht es gleich wieder." : "The data could not be loaded. The page will try again."); if (this._started && !this._page) setTimeout(() => this._started && this._load(), 10000); return; }
     if (!this._started) return; this._message(null);
     if (this._page) this._page.update(data);
-    else this._page = mount(this.shadowRoot, { data, lang: de ? "de" : "en", source: async () => ({ css: this._css, code: await file("app.js") }), onMenu: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })), onCheck: (tags) => this._hass.callWS({ type: "track_radar/check", tags, ...(this._entry ? { entry_id: this._entry } : {}) }), onProfile: (id) => { this._entry = id; this._load(); } });
+    else this._page = mount(this.shadowRoot, { data, lang: de ? "de" : "en", source: async () => ({ css: this._css, code: await file("app.js") }), onMenu: () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })), onPlan: (plan) => this._call("plan", plan), onKind: (track, kind) => this._call("kind", { track, kind }), onProfile: (id) => { this._entry = id; this._load(); } });
   }
 }
 if (!customElements.get("track-radar-panel")) customElements.define("track-radar-panel", TrackRadarPanel);

@@ -26,6 +26,8 @@ from .tag_advice import advise, combo_table, tag_table
 SERVICE_GET_SUPPORTERS = "get_supporters"
 SERVICE_GET_SCENE_REPORT = "get_scene_report"
 SERVICE_SCAN_SCENE = "scan_scene"
+# Tables that are returned in another form, or only serve the suggestions.
+HIDDEN = ("tags", "settings", "combos", "kinds", "sets")
 ATTR_TRACK = "track"
 ATTR_MIN_FOLLOWERS = "min_followers"
 ATTR_LIMIT = "limit"
@@ -78,11 +80,11 @@ async def _async_get_scene_report(call: ServiceCall) -> ServiceResponse:
     tracks = list(entry.runtime_data.counters.data.tracks.values())
     return {
         "note": "These are correlations, not causes.",
-        **{k: v for k, v in report.items() if k not in ("tags", "settings", "combos")},
+        **{k: v for k, v in report.items() if k not in HIDDEN},
         "tags": tag_table(report, tracks),
         "niches": tag_table({"tags": niches(report)}, tracks),
         "combos": combo_table(report, tracks),
-        "suggestions": advise(report, tracks),
+        "suggestions": advise(report, tracks, entry.runtime_data.kinds.chosen),
     }
 
 

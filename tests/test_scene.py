@@ -316,13 +316,14 @@ def test_suggestions():
     assert advice["enough"] is False
 
 
-def test_suggestions_stay_within_twelve_and_leave_room():
+def test_suggestions_are_the_five_best():
     items = scene()
-    for item in items:
-        item["tag_list"] += " " + quote(f"Extra {n}" for n in range(12))
+    for index, item in enumerate(items):
+        if index // 4 % 5 < 3:
+            item["tag_list"] += " " + quote(f"Extra {n}" for n in range(12))
     report = report_for(items)
     (advice,) = advise(report, [own([f"Mine {n}" for n in range(20)])])
-    assert len(advice["tags"]) == 12
+    assert len(advice["tags"]) == 5
     assert "Strong" in [tag["tag"] for tag in advice["tags"]]
     assert advice["enough"] is True
     assert row({"tags": tag_table(report, [own(["strong"])])}, "Strong")["own_tracks"]
