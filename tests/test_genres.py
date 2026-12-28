@@ -238,8 +238,8 @@ async def test_report_of_an_older_version_stays(hass, hass_storage, session, ent
     before = searches(session)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    # Shown at once, and the genres follow a minute later.
+    # Shown at once. The missing genres wait, because a scan just started.
     assert entry.runtime_data.scene.data["sample"]["used"] == 240
     assert searches(session) == before
-    assert entry.runtime_data.scene.update_interval == timedelta(minutes=1)
+    assert entry.runtime_data.scene.due
     assert (await async_page_data(hass, entry))["genres"] == {}

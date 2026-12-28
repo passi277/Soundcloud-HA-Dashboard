@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -105,16 +106,19 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         sets: dict[str, Any] | None,
         releases_store: Store[dict[str, Any]],
         releases: dict[str, Any] | None,
+        counters_store: Store[dict[str, Any]],
+        counters: dict[str, Any] | None,
     ) -> None:
         """Initialize the coordinator."""
+        interval = timedelta(
+            hours=entry.options.get(CONF_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
+        )
         super().__init__(
             hass,
             LOGGER,
             config_entry=entry,
             name="Track Radar counters",
-            update_interval=timedelta(
-                hours=entry.options.get(CONF_UPDATE_HOURS, DEFAULT_UPDATE_HOURS)
-            ),
+            update_interval=interval,
             # Keep writing unchanged values so that statistics have no gaps.
             always_update=True,
         )
@@ -126,9 +130,56 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self.sets_log = CounterLog(sets)
         self._releases_store = releases_store
         self.releases = ReleaseLog(releases)
+        self._counters_store = counters_store
+        self._stored = counters
+        self._interval = interval
         self.updated_at: datetime | None = None
 
+    async def _async_restore(self) -> CountersData | None:
+        """Return the numbers from before the restart while they are recent."""
+        stored, self._stored = self._stored, None
+        if not stored:
+            return None
+        updated_at = datetime.fromisoformat(stored["updated_at"])
+        age = dt_util.utcnow() - updated_at
+        # A time in the future comes from a wrong clock.
+        if not timedelta(0) <= age < self._interval:
+            return None
+        try:
+            profile = Profile(**stored["profile"])
+            uploads = [
+                Track(**item | {"tags": tuple(item["tags"])})
+                for item in stored["tracks"]
+            ]
+        except TypeError:
+            # Another version stored other fields.
+            return None
+        # The settings may have changed, so sort the uploads again.
+        tracks, sets = self._split(uploads)
+        # Nothing new was read, so nothing can be missing either.
+        await self._async_sync_devices(profile, tracks, sets, False)
+        self.update_interval = max(self._interval - age, timedelta(minutes=1))
+        self.updated_at = updated_at
+        return CountersData(profile, tracks, sets, stored["complete"])
+
+    def _split(
+        self, uploads: Iterable[Track]
+    ) -> tuple[dict[str, Track], dict[str, Track]]:
+        """Return the tracks and the sets."""
+        options = self.config_entry.options
+        words = options.get(CONF_EXCLUDED_WORDS, DEFAULT_EXCLUDED_WORDS)
+        minutes = options.get(CONF_MAX_TRACK_MINUTES, DEFAULT_MAX_TRACK_MINUTES)
+        tracks: dict[str, Track] = {}
+        sets: dict[str, Track] = {}
+        for track in uploads:
+            chosen = tracks if is_selected(track, words, minutes) else sets
+            chosen[track.urn] = track
+        return tracks, sets
+
     async def _async_update_data(self) -> CountersData:
+        if restored := await self._async_restore():
+            return restored
+        self.update_interval = self._interval
         user_urn = self.config_entry.data[CONF_USER_URN]
         try:
             profile = await self._client.async_get_profile(user_urn)
@@ -150,28 +201,28 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
                 translation_placeholders={"error": str(err)},
             ) from err
 
-        options = self.config_entry.options
-        words = options.get(CONF_EXCLUDED_WORDS, DEFAULT_EXCLUDED_WORDS)
-        minutes = options.get(CONF_MAX_TRACK_MINUTES, DEFAULT_MAX_TRACK_MINUTES)
-        tracks = {
-            track.urn: track
-            for track in page.tracks
-            if is_selected(track, words, minutes)
-        }
-        sets = {t.urn: t for t in page.tracks if t.urn not in tracks}
+        tracks, sets = self._split(page.tracks)
         await self._async_sync_devices(profile, tracks, sets, page.complete)
         changed = self.history.record(tracks.values(), dt_util.utcnow())
         self.sets_log.record(
             sets.values(), dt_util.now().date(), complete=page.complete
         )
         self.releases.record(page.tracks, dt_util.utcnow(), complete=page.complete)
+        self.updated_at = dt_util.utcnow()
         # Write nothing once the entry was removed.
         if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
             if changed:
                 await self._history_store.async_save(self.history.as_dict())
             await self._sets_store.async_save(self.sets_log.as_dict())
             await self._releases_store.async_save(self.releases.as_dict())
-        self.updated_at = dt_util.utcnow()
+            await self._counters_store.async_save(
+                {
+                    "updated_at": self.updated_at.isoformat(),
+                    "profile": asdict(profile),
+                    "tracks": [asdict(track) for track in page.tracks],
+                    "complete": page.complete,
+                }
+            )
         return CountersData(profile, tracks, sets, page.complete)
 
     async def _async_sync_devices(

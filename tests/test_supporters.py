@@ -298,7 +298,7 @@ async def test_tables_are_not_recorded(hass, session, entry):
 
 
 async def test_restart_stays_silent_and_keeps_budget(
-    hass, hass_storage, session, entry
+    hass, hass_storage, session, entry, freezer
 ):
     key = f"{DOMAIN}.{entry.entry_id}.supporters"
     likes(session, 1, account(1, 9000))
@@ -309,6 +309,7 @@ async def test_restart_stays_silent_and_keeps_budget(
     assert "users" not in json.dumps(hass_storage[key]["data"]["accounts"])
 
     # Two tracks and the set, whose names are gone after a restart.
+    freezer.tick(timedelta(hours=2))
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert state(hass, "new_supporters").state == "0"

@@ -121,7 +121,7 @@ async def test_options_change_selection(hass, session, entry):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     counters = entry.runtime_data.counters
     assert len(counters.data.tracks) == 3
-    assert counters.update_interval.total_seconds() == 12 * 3600
+    assert counters.update_interval.total_seconds() == pytest.approx(12 * 3600, abs=60)
 
 
 @pytest.mark.parametrize(

@@ -39,7 +39,7 @@ export function mount(root, opts) {
   const card = (c, body) => `<section class="card ${c}">${body}</section>`, empty = (t) => `<div class="empty">${t}</div>`;
   const WORDS = { above: L("läuft besser", "runs better"), below: L("läuft schlechter", "runs worse"), unclear: L("unklar", "unclear"), waiting: L("misst noch", "measuring"), no_baseline: L("kein Vorher", "no baseline"), too_little_data: L("zu wenig Daten", "too little data") };
   const pill = (st, text) => `<span class="pill ${st}">${st === "above" || st === "rising" ? icon("up") : st === "below" || st === "falling" ? icon("down") : ""}${text}</span>`;
-  const WAIT = () => empty(L("Wird gerade gesammelt. Das dauert ein paar Minuten.", "Being collected. This takes a few minutes."));
+  const WAIT = () => empty(L("Wird gerade gesammelt. Das dauert ein paar Minuten, nach mehreren Neustarts bis zu einer Stunde.", "Being collected. This takes a few minutes, or up to an hour after several restarts."));
 
   // --- history: values are null before the recording began
   const from = (r = S.range) => Math.max(0, N - 1 - r), span = () => D.dates.slice(from());

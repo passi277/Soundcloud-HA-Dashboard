@@ -1,12 +1,17 @@
 """Track Radar: statistics for your own tracks."""
 
+from datetime import datetime
+from typing import Any
+
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceEntry
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .api import LikesBudget, RadarClient, TokenManager
 from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
@@ -14,12 +19,23 @@ from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarD
 from .kinds import TrackKinds
 from .page import async_hide_panel, async_setup_page, async_show_panel
 from .playlist_coordinator import PlaylistsCoordinator
+from .restarts import StartGuard
 from .scene_coordinator import SceneCoordinator
 from .services import async_setup_services
 from .supporter_coordinator import SupportersCoordinator
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-STORES = ("token", "supporters", "scene", "history", "sets", "releases", "kinds")
+STORES = (
+    "token",
+    "supporters",
+    "scene",
+    "history",
+    "sets",
+    "releases",
+    "kinds",
+    "counters",
+    "starts",
+)
 PLATFORMS = [Platform.EVENT, Platform.SENSOR, Platform.SWITCH]
 
 
@@ -60,6 +76,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     history_store = _store(hass, entry.entry_id, "history")
     sets_store = _store(hass, entry.entry_id, "sets")
     releases_store = _store(hass, entry.entry_id, "releases")
+    counters_store = _store(hass, entry.entry_id, "counters")
     counters = CountersCoordinator(
         hass,
         entry,
@@ -70,6 +87,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         await sets_store.async_load(),
         releases_store,
         await releases_store.async_load(),
+        counters_store,
+        await counters_store.async_load(),
     )
     await counters.async_config_entry_first_refresh()
     supporters = SupportersCoordinator(
@@ -91,18 +110,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_show_panel(hass)
     entry.async_on_unload(supporters.async_close)
-    # Reading all lists takes a while and must not delay or break the counters.
-    entry.async_create_background_task(
-        hass, supporters.async_refresh(), "track_radar supporters"
+    starts_store = _store(hass, entry.entry_id, "starts")
+    guard = StartGuard(
+        starts_store, await starts_store.async_load(), dict(entry.options)
     )
-    if scene.enabled and scene.data is None:
-        entry.async_create_background_task(
-            hass, scene.async_refresh(), "track_radar scene"
-        )
+
+    @callback
+    def load(name: str, coordinator: DataUpdateCoordinator[Any]) -> None:
+        """Read what is not stored, but not again after every restart.
+
+        This takes a while and must not delay or break the counters.
+        """
+
+        async def run() -> None:
+            await guard.async_note(name)
+            await coordinator.async_refresh()
+
+        @callback
+        def start(_now: datetime | None = None) -> None:
+            entry.async_create_background_task(hass, run(), f"track_radar {name}")
+
+        if wait := guard.wait(name):
+            entry.async_on_unload(async_call_later(hass, wait, start))
+        else:
+            start()
+
+    load("supporters", supporters)
     if scene.enabled:
-        entry.async_create_background_task(
-            hass, playlists.async_refresh(), "track_radar playlists"
-        )
+        if scene.due:
+            load("scene", scene)
+        load("playlists", playlists)
     return True
 
 

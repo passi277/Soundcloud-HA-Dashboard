@@ -97,14 +97,20 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self._counters = counters
         self._store = store
         self.scanning = False
+        # Whether a scan is needed right after the start.
+        self.due = True
         self.data = None
         if self.enabled and stored and stored["settings"] == self.settings.as_list():
             self.data = stored
+            self.due = False
             age = dt_util.utcnow() - datetime.fromisoformat(stored["scanned_at"])
             # A restart must not postpone the next scan.
             if stored.get("genre_version") != GENRE_VERSION:
                 age = SCAN_INTERVAL
-            self.update_interval = max(SCAN_INTERVAL - age, timedelta(minutes=1))
+            if age >= SCAN_INTERVAL:
+                self.due = True
+            else:
+                self.update_interval = SCAN_INTERVAL - age
 
     @property
     def enabled(self) -> bool:

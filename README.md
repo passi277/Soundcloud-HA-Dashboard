@@ -100,7 +100,7 @@ den ersten 25 Zeilen der Sensoren.
 
 ## Unterstützer
 
-Einmal täglich und nach jedem Start liest die Integration Likes, Reposts und
+Einmal täglich und nach einem Neustart liest die Integration Likes, Reposts und
 Kommentare der ausgewerteten Tracks.
 
 - **Bekannte Unterstützer:** Accounts ab der eingestellten Followerzahl.
@@ -120,6 +120,17 @@ Abruf aus und nennt nur Anzahl und Schwelle. Der erste Lauf bleibt still, ebenso
 Lauf nach einer Änderung der Einstellungen. Auch ein Account, der erst später über die
 Schwelle wächst, zählt als neu. Blueprint für die Push-Nachricht:
 [`new_supporter.yaml`](blueprints/automation/track_radar/new_supporter.yaml)
+
+**Neustarts**
+
+Nach einem Neustart fragt die Integration nur ab, was sie nicht speichern soll: die
+Listen mit Namen und die gefundenen Playlists.
+
+- Zähler, Verlauf und Szene-Auswertung kommen aus dem Speicher und werden erst abgerufen,
+  wenn sie ohnehin fällig sind.
+- Startest du mehrmals hintereinander neu, werden Listen, Playlists und ein
+  unterbrochener Suchlauf je höchstens einmal pro Stunde neu gestartet. So lange sind die
+  Unterstützer-Sensoren „unbekannt“. Nach geänderten Einstellungen gilt das nicht.
 
 **Grenzen der API**
 
@@ -240,7 +251,7 @@ sein oder an einem Repost liegen.
 
 ## Passende Playlists
 
-Einmal pro Woche und nach jedem Start sucht die Integration Playlists mit den
+Einmal pro Woche und nach einem Neustart sucht die Integration Playlists mit den
 eingestellten Tags und den drei Genres als Suchwort. Die 60 beliebtesten werden gelesen. Übrig bleiben Playlists mit
 mindestens 10 Tracks von 5 Artists, die in den letzten 180 Tagen geändert wurden und zu
 mindestens 30 % aus Tracks der Szene bestehen (`fit`). Alben und eigene Playlists fehlen.
