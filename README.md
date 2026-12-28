@@ -53,10 +53,11 @@ den ersten 25 Zeilen der Sensoren.
 - **Der Stil kommt aus dem Titel,** sonst aus den Tags: Ein Hard-Trance-Set bekommt keine
   Schranz- oder Techno-Tags. Sucht der Szene-Radar nicht nach diesem Stil, steht das dabei,
   denn die Daten dazu sind dünn.
-- **Genres:** Jeder Track und jedes Set kann Schranz, Hard Techno und Industrial sein, auch
-  mehreres zugleich. Ohne Wahl gilt, was Titel oder Tags sagen. Wählen kannst du auf der
-  Seite oder mit den Schaltern „Genre …“ am Gerät des Uploads; beides ist dasselbe und
-  bleibt gespeichert. Die Tag-Vorschläge kommen dann nur aus diesen Genres, und die
+- **Genres:** Zur Wahl stehen Schranz, Hard Techno, Industrial, Bochka, Hardtrance, Bounce,
+  Techno und Hardgroove, auch mehrere zugleich. Ohne Wahl gilt, was Titel oder Tags sagen.
+  Bei Tracks kommt die Art dazu: Original Mix oder Edit/Remix. Wählen kannst du auf der
+  Seite oder am Gerät des Uploads unter „Konfiguration“; beides ist dasselbe, gilt sofort
+  an beiden Stellen und bleibt gespeichert. Die Tag-Vorschläge kommen dann nur aus diesen Genres, und die
   gewählten Genres stehen als Tags vorn. An den Tags bei SoundCloud ändert das nichts.
 - **Tags → Upload** schlägt die 5 besten Tags für einen geplanten Track vor: aus Titel, Art,
   BPM, Free Download und Klang. Eigene Ideen werden mitgeprüft, dazu kommt der beste
@@ -146,16 +147,16 @@ Einmal pro Woche sucht die Integration Tracks mit dem eingestellten Genre-Tag un
 sie aus. Die Aktion `track_radar.scan_scene` startet einen Suchlauf sofort,
 `track_radar.get_scene_report` liefert die ganze Auswertung.
 
-Schranz, Hard Techno und Industrial werden immer auch **einzeln** ausgewertet, damit sich
-die Zahlen nicht vermischen. Der Umschalter unter Tags und Szene wählt das Genre. Die
+Alle acht Genres werden immer auch **einzeln** ausgewertet, damit sich die Zahlen nicht vermischen. Der Umschalter unter Tags und Szene wählt das Genre. Die
 Sensoren in Home Assistant zeigen weiter die Hauptauswertung mit dem eingestellten Tag.
 
-- Hard Techno zählt von 140, Industrial von 130 bis 170 BPM. „Industrial“ allein nutzen auch
-  andere Musikrichtungen, deshalb muss ein Techno- oder Schranz-Tag dabei sein.
+- Jedes Genre hat sein eigenes Tempo, zum Beispiel Hard Techno 140 bis 170 und Techno 125
+  bis 165 BPM. „Industrial“ und „Bounce“ nutzen auch andere Musikrichtungen, deshalb muss
+  dort ein weiteres passendes Tag dabei sein, etwa Techno.
 - Gibt es zu viele Uploads, liest die Integration je Woche nur einen Ausschnitt, diesen
   aber vollständig und jede Woche an anderen Tagen. Die Seite nennt den Anteil.
-- Schlägt ein Genre fehl, bleiben die anderen Auswertungen erhalten, und es wird nach
-  6 Stunden neu versucht.
+- Jedes fertige Genre wird sofort gespeichert. Nach einem Neustart oder Fehler geht es mit
+  den fehlenden weiter, nicht von vorn.
 
 **Alle Ergebnisse sind Zusammenhänge, keine Ursachen.** Ein starkes Tag kann auch
 bedeuten, dass gerade erfolgreiche Artists es benutzen. Bei vielen geprüften Tags sieht
@@ -252,7 +253,7 @@ sein oder an einem Repost liegen.
 ## Passende Playlists
 
 Einmal pro Woche und nach einem Neustart sucht die Integration Playlists mit den
-eingestellten Tags und den drei Genres als Suchwort. Die 60 beliebtesten werden gelesen. Übrig bleiben Playlists mit
+eingestellten Tags und den Genres als Suchwort, außer Techno und Bounce, weil das zu viel Fremdes fände. Die 60 beliebtesten werden gelesen. Übrig bleiben Playlists mit
 mindestens 10 Tracks von 5 Artists, die in den letzten 180 Tagen geändert wurden und zu
 mindestens 30 % aus Tracks der Szene bestehen (`fit`). Alben und eigene Playlists fehlen.
 Die Seite zeigt je Playlist, welche deiner Tracks und Sets schon drin sind, und zusätzlich

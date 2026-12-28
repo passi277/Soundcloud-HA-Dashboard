@@ -97,6 +97,44 @@
         "state": {
           "off": "mdi:music-note-outline"
         }
+      },
+      "genre_bochka": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      },
+      "genre_hard_trance": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      },
+      "genre_bounce": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      },
+      "genre_techno": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      },
+      "genre_hardgroove": {
+        "default": "mdi:music-note",
+        "state": {
+          "off": "mdi:music-note-outline"
+        }
+      }
+    },
+    "select": {
+      "kind": {
+        "default": "mdi:content-cut",
+        "state": {
+          "original": "mdi:music-circle"
+        }
       }
     }
   },

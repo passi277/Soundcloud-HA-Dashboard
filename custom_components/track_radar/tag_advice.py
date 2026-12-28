@@ -13,6 +13,7 @@ from typing import Any
 from .api import Track, parse_tag_list
 from .genres import (
     BY_KEY,
+    UMBRELLA,
     detect_genres,
     find_genres,
     genre_reports,
@@ -135,7 +136,8 @@ def missing_style(report: dict[str, Any] | None, styles: dict[str, str]) -> str 
     settings = (report or {}).get("settings")
     if not settings or not styles:
         return None
-    searched = {family for term in settings[0] for family in find_styles(term)}
+    terms = [*settings[0], *(BY_KEY[key].tag for key in genre_reports(report))]
+    searched = {family for term in terms for family in find_styles(term)}
     if not searched or searched & styles.keys():
         return None
     return next(iter(styles.values()))
@@ -219,9 +221,14 @@ def _suggest(
     from_title = {plain(name) for name in find_styles(track.title).values()}
     chosen = sort_genres(genres or ())
     if chosen:
-        in_title = find_styles(track.title)
-        styles = {f: name for f, name in styles.items() if f in in_title}
-        styles["techno"] = BY_KEY[chosen[0]].tag
+        # Keep a style in the title only if it could not have been chosen.
+        styles = {
+            family: name
+            for family, name in find_styles(track.title).items()
+            if not find_genres(name)
+        }
+        for key in reversed(chosen):
+            styles[BY_KEY[key].family] = BY_KEY[key].tag
     chosen_tags = {plain(term): key for key in chosen for term in BY_KEY[key].terms}
     foreign = missing_style(report, styles)
     context = [known[key]["with"] for key in present if key in known]
@@ -233,7 +240,8 @@ def _suggest(
         return mean(tags.get(key, 0.0) for tags in context)
 
     def other_style(key: str) -> bool:
-        if chosen and (named := find_genres(key)) and not {*named} & {*chosen}:
+        named = {*find_genres(key)} - {UMBRELLA}
+        if chosen and named and not named & {*chosen}:
             return True
         families = find_styles(key)
         return bool(styles and families) and not families.keys() & styles.keys()
@@ -313,7 +321,7 @@ def _suggest(
         tag = known[key]["tag"] if key in known else BY_KEY[genre].tag
         found.append((GENRE, entry(key, tag, "genre")))
     for family, name in styles.items():
-        if chosen and family == "techno":
+        if chosen and family in {BY_KEY[key].family for key in chosen}:
             continue
         key = tag_key(name)
         if plain(key) not in from_title or plain(key) in {plain(k) for k in taken}:

@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOGGER
 from .counter_log import COUNTERS
-from .genres import BY_KEY, GENRES, base_genre, find_genres
+from .genres import BY_KEY, GENRES, base_genre, is_genre_tag
 from .scene import DIFFERENT, EDIT, ORIGINAL, SET, niches
 from .tag_advice import advise, combo_table, plan_tags, style_choices, tag_table
 
@@ -181,7 +181,8 @@ async def ws_kind(
         return
     data = entry.runtime_data
     await data.kinds.async_choose(track.urn, msg["kind"], tracks)
-    data.scene.async_update_listeners()
+    # Updates the entities and the suggestions.
+    data.counters.async_update_listeners()
     connection.send_result(
         msg["id"],
         _advice(data.scene.data, track, msg["kind"], data.kinds.genres.get(track.urn)),
@@ -306,7 +307,7 @@ def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
             "sets": {key: report["sets"][key] for key in ("tracks", "artists")},
         },
         # The genres have their own buttons.
-        "styles": [tag for tag in style_choices(report) if not find_genres(tag)],
+        "styles": [tag for tag in style_choices(report) if not is_genre_tag(tag)],
         "tags": [
             row | {"niche": source["key"] in niche}
             for row, source in zip(

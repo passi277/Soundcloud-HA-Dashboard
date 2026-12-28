@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.storage import Store
 
 from .genres import detect_genres, sort_genres
-from .scene import track_tags
+from .scene import EDIT, ORIGINAL, is_edit, track_tags
 
 if TYPE_CHECKING:
     from .api import Track
@@ -31,6 +31,12 @@ class TrackKinds:
         self.chosen = {k: v for k, v in self.chosen.items() if k in current}
         self.chosen[urn] = kind
         await self._async_save()
+
+    def kind_of(self, track: Track) -> str:
+        """Return the chosen kind, or the one the title names."""
+        return self.chosen.get(track.urn) or (
+            EDIT if is_edit(track.title) else ORIGINAL
+        )
 
     def genres_of(self, track: Track) -> list[str]:
         """Return the chosen genres, or those the title and the tags name."""

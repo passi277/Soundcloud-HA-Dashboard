@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 from .api import ApiError, AuthError, FoundPlaylist, RadarClient, RateLimitedError
 from .const import DOMAIN, LOGGER
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
+from .genres import BY_KEY
 from .playlists import PlaylistMatch, candidates, judge
 from .scene import SceneSettings
 
@@ -48,7 +49,10 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         self._client = client
         self._counters = counters
         self._settings = settings
-        self._scenes = (settings, *genres.values())
+        self._scenes = (
+            settings,
+            *(genre for key, genre in genres.items() if not BY_KEY[key].broad),
+        )
         self.data = None
         # Do not suit, but an own upload is in them. Only the page shows these.
         self.also_in: list[PlaylistMatch] = []

@@ -101,7 +101,7 @@ async def _async_scan_scene(call: ServiceCall) -> None:
             translation_key="scan_running" if scene.enabled else "scene_disabled",
         )
     entry.async_create_background_task(
-        call.hass, scene.async_refresh(), "track_radar scene"
+        call.hass, scene.async_scan_again(), "track_radar scene"
     )
 
 

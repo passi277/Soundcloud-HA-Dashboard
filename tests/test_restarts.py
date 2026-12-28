@@ -68,7 +68,7 @@ async def test_many_restarts_read_the_lists_once_an_hour(hass, session, entry, f
     serve(session, scene(dt_util.utcnow()))
     session.routes["/playlists"] = page()
     await setup(hass, entry)
-    assert (session.count(LIKERS), session.count("/playlists")) == (1, 5)
+    assert (session.count(LIKERS), session.count("/playlists")) == (1, 10)
     total = len(session.gets)
     for _ in range(5):
         freezer.tick(timedelta(minutes=5))
@@ -79,7 +79,7 @@ async def test_many_restarts_read_the_lists_once_an_hour(hass, session, entry, f
     freezer.tick(timedelta(minutes=36))
     async_fire_time_changed(hass)
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert (session.count(LIKERS), session.count("/playlists")) == (2, 10)
+    assert (session.count(LIKERS), session.count("/playlists")) == (2, 20)
     assert entry.runtime_data.supporters.data is not None
 
 

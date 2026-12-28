@@ -38,13 +38,19 @@ SCAN_INTERVAL = timedelta(days=7)
 RETRY_INTERVAL = timedelta(hours=6)
 WINDOW = timedelta(days=7)
 MIN_WINDOW = timedelta(days=1)
-MIN_PART = timedelta(hours=6)
+MIN_PART = timedelta(hours=1)
 # With more gaps than this the old report is better than a new one.
 MIN_COVERAGE = 0.8
 # The other genres are much bigger, so only a part of every week is read.
 GENRE_PAGES = 2
 # Raise this when the reports about the genres change.
 GENRE_VERSION = 1
+# A report that is newer than this does not have to be made again.
+FRESH = timedelta(days=6)
+
+
+def _age(report: dict[str, Any]) -> timedelta:
+    return dt_util.utcnow() - datetime.fromisoformat(report["scanned_at"])
 
 
 class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
@@ -97,20 +103,24 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self._counters = counters
         self._store = store
         self.scanning = False
+        self._again = False
         # Whether a scan is needed right after the start.
         self.due = True
         self.data = None
         if self.enabled and stored and stored["settings"] == self.settings.as_list():
             self.data = stored
             self.due = False
-            age = dt_util.utcnow() - datetime.fromisoformat(stored["scanned_at"])
-            # A restart must not postpone the next scan.
             if stored.get("genre_version") != GENRE_VERSION:
-                age = SCAN_INTERVAL
-            if age >= SCAN_INTERVAL:
+                self.data = stored | {"genres": {}}
+            # A restart must not postpone the next scan.
+            left = SCAN_INTERVAL - _age(stored)
+            if (
+                left <= timedelta(0)
+                or self.genre_settings.keys() - self.data["genres"].keys()
+            ):
                 self.due = True
             else:
-                self.update_interval = SCAN_INTERVAL - age
+                self.update_interval = left
 
     @property
     def enabled(self) -> bool:
@@ -123,12 +133,7 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self.scanning = True
         self.update_interval = RETRY_INTERVAL
         try:
-            now = dt_util.utcnow()
-            report = await self._async_scan(now)
-            # The other genres take longer, so show this already.
-            self.data = report | {"genres": (self.data or {}).get("genres", {})}
-            self.async_update_listeners()
-            genres, all_read = await self._async_scan_genres(now)
+            report, all_read = await self._async_scan_missing()
         except AuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -141,13 +146,66 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             ) from err
         finally:
             self.scanning = False
-        report["genres"] = genres
-        report["genre_version"] = GENRE_VERSION
+            self._again = False
         if all_read:
-            self.update_interval = SCAN_INTERVAL
+            self.update_interval = max(
+                SCAN_INTERVAL - _age(report), timedelta(minutes=1)
+            )
+        return report
+
+    async def async_scan_again(self) -> None:
+        """Scan everything, even what is still fresh."""
+        self._again = True
+        await self.async_refresh()
+
+    def _is_fresh(self, report: dict[str, Any] | None) -> bool:
+        return (
+            not self._again
+            and report is not None
+            and timedelta(0) <= _age(report) < FRESH
+        )
+
+    async def _async_scan_missing(self) -> tuple[dict[str, Any], bool]:
+        """Scan one genre after the other, and keep each result at once.
+
+        After a restart only what is missing or old is scanned. The main report
+        must not depend on the genres. When one fails, its last report stays.
+        """
+        now = dt_util.utcnow()
+        genres = {
+            key: part
+            for key, part in (self.data or {}).get("genres", {}).items()
+            if key in self.genre_settings
+        }
+        report = self.data
+        if report is None or not self._is_fresh(report):
+            report = await self._async_scan(now)
+            report = await self._async_keep(report, genres)
+        all_read = True
+        for key, settings in self.genre_settings.items():
+            if self._is_fresh(genres.get(key)):
+                continue
+            try:
+                genres[key] = await self._async_scan_genre(settings, now)
+            except AuthError:
+                raise
+            except ApiError as err:
+                LOGGER.debug("Genre %s could not be read: %s", key, err)
+                all_read = False
+            else:
+                report = await self._async_keep(report, genres)
+        return report, all_read
+
+    async def _async_keep(
+        self, report: dict[str, Any], genres: dict[str, dict[str, Any]]
+    ) -> dict[str, Any]:
+        """Store and show what is known so far."""
+        report = report | {"genres": dict(genres), "genre_version": GENRE_VERSION}
         # Write nothing once the entry was removed.
         if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
             await self._store.async_save(report)
+        self.data = report
+        self.async_update_listeners()
         return report
 
     def _windows(self, now: datetime) -> list[tuple[datetime, datetime]]:
@@ -172,29 +230,6 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 dt_util.get_default_time_zone(),
             )
         )
-
-    async def _async_scan_genres(
-        self, now: datetime
-    ) -> tuple[dict[str, dict[str, Any]], bool]:
-        """Look at every other genre on its own, so that they do not mix.
-
-        The main report must not depend on them. When a genre fails, its last
-        report stays.
-        """
-        reports: dict[str, dict[str, Any]] = {}
-        last = (self.data or {}).get("genres", {})
-        all_read = True
-        for key, settings in self.genre_settings.items():
-            try:
-                reports[key] = await self._async_scan_genre(settings, now)
-            except AuthError:
-                raise
-            except ApiError as err:
-                LOGGER.debug("Genre %s could not be read: %s", key, err)
-                all_read = False
-                if key in last:
-                    reports[key] = last[key]
-        return reports, all_read
 
     async def _async_scan_genre(
         self, settings: SceneSettings, now: datetime

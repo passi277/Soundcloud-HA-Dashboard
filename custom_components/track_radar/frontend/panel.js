@@ -9,12 +9,21 @@ class TrackRadarPanel extends HTMLElement {
   set hass(hass) {
     this._hass = hass; this.style.colorScheme = hass.themes?.darkMode ? "dark" : "light";
     if (this.isConnected) this._start();
+    if (this._page) this._follow();
+  }
+  // Genres and kinds can be changed at the entities too, so show that at once.
+  _follow() {
+    const { entities, states } = this._hass; if (!entities || !states) return;
+    if (this._entities !== entities) { this._entities = entities; this._choices = Object.values(entities).filter((e) => e.platform === "track_radar" && /^(switch|select)\./.test(e.entity_id)).map((e) => e.entity_id); }
+    const now = this._choices.map((id) => states[id]?.state).join(); if (now === this._chosen) return;
+    const first = this._chosen == null; this._chosen = now; if (first) return;
+    clearTimeout(this._soon); this._soon = setTimeout(() => this._started && this._load(), 300);
   }
   connectedCallback() {
     if (this._hass) this._start();
     this._timer = setInterval(() => document.hidden || this._load(), REFRESH);
   }
-  disconnectedCallback() { clearInterval(this._timer); this._page?.destroy(); this._page = this._started = undefined; }
+  disconnectedCallback() { clearInterval(this._timer); clearTimeout(this._soon); this._page?.destroy(); this._page = this._started = undefined; }
 
   async _start() {
     if (this._started) return; this._started = true;

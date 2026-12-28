@@ -60,8 +60,8 @@ async def test_sensors(hass, session, entry):
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entries) == 5 + 7 + 7 + 2 * 6 + 3 * 3
-    assert sum(e.disabled_by is None for e in entries) == 5 + 7 + 7 + 2 * 2 + 3 * 3
+    assert len(entries) == 5 + 7 + 7 + 2 * 6 + 3 * 8 + 2
+    assert sum(e.disabled_by is None for e in entries) == 5 + 7 + 7 + 2 * 2 + 3 * 8 + 2
     # A set has nothing but its genres.
     assert device(hass, entry, 3).model == "DJ set"
     assert not [e for e in entries if e.domain == "sensor" and ":3_" in e.unique_id]
@@ -130,7 +130,7 @@ async def test_track_renamed_to_set_loses_its_sensors(hass, session, entry):
     registry = er.async_get(hass)
     found = er.async_entries_for_device(registry, device(hass, entry, 2).id)
     assert {e.domain for e in found} == {"switch"}
-    assert len(found) == 3
+    assert len(found) == 8
 
     # And back again.
     session.routes[TRACKS] = page(track(1), track(2))

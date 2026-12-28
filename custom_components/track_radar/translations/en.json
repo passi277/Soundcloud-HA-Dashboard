@@ -78,7 +78,7 @@
           "superfan_tracks": "How many of your tracks an account must have liked or reposted.",
           "excluded_accounts": "For platforms and repost channels. A whole word from the name or profile address, or the full profile URL.",
           "retention_days": "The alert stores a check value and a date. They are deleted when an account has not shown up for this long.",
-          "scene_terms": "Which tags the main evaluation is about. Schranz, Hard Techno and Industrial are always evaluated on their own as well. Leave empty to turn off the scene radar.",
+          "scene_terms": "Which tags the main evaluation is about. All genres you can choose are always evaluated on their own as well. Leave empty to turn off the scene radar.",
           "bpm_min": "Tracks with half this value count too, because software often detects half the tempo.",
           "bpm_max": "Tracks without a BPM value count and are reported separately.",
           "scene_days": "How far back uploads are evaluated. The last 14 days are always left out."
@@ -345,6 +345,30 @@
       },
       "genre_industrial": {
         "name": "Genre Industrial"
+      },
+      "genre_bochka": {
+        "name": "Genre Bochka"
+      },
+      "genre_hard_trance": {
+        "name": "Genre Hardtrance"
+      },
+      "genre_bounce": {
+        "name": "Genre Bounce"
+      },
+      "genre_techno": {
+        "name": "Genre Techno"
+      },
+      "genre_hardgroove": {
+        "name": "Genre Hardgroove"
+      }
+    },
+    "select": {
+      "kind": {
+        "name": "Kind",
+        "state": {
+          "original": "Original Mix",
+          "edit": "Edit/Remix"
+        }
       }
     }
   },

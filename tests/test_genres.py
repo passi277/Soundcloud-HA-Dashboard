@@ -7,7 +7,7 @@ import pytest
 
 from custom_components.track_radar.api import FoundTrack, Track
 from custom_components.track_radar.const import DOMAIN
-from custom_components.track_radar.genres import base_genre, detect_genres
+from custom_components.track_radar.genres import GENRES, base_genre, detect_genres
 from custom_components.track_radar.page import async_page_data
 from custom_components.track_radar.scene import evaluate
 from custom_components.track_radar.tag_advice import advise, plan_tags
@@ -65,8 +65,18 @@ def test_detection():
         "industrial",
     ]
     # Another style in the title beats the tags.
-    assert detect_genres("Hardtrance Set", ["Schranz"]) == []
-    assert detect_genres("Demo", ["Techno"]) == []
+    assert detect_genres("Hardtrance Set", ["Schranz"]) == ["hard_trance"]
+    assert detect_genres("Hardstyle Set", ["Schranz"]) == []
+    assert detect_genres("Bochka & Hard Groove Set", []) == ["bochka", "hardgroove"]
+    # Techno counts only without a more exact genre, unless the title says so.
+    assert detect_genres("Demo", ["Techno"]) == ["techno"]
+    assert detect_genres("Demo", ["Techno", "Schranz"]) == ["schranz"]
+    assert detect_genres("Hard Techno Set", []) == ["hard_techno"]
+    assert detect_genres("Techno & Schranz Set", []) == ["schranz", "techno"]
+    # "Bounce" in a title is often just a word.
+    assert detect_genres("Demo - Bounce With Me", []) == []
+    assert detect_genres("Bounce Set", []) == ["bounce"]
+    assert detect_genres("Demo", ["bounce"]) == ["bounce"]
 
 
 def test_base_genre():
@@ -115,9 +125,32 @@ def test_choice_beats_title_and_tags(report):
 
 def test_choice_keeps_another_style_in_the_title(report):
     plan = plan_tags(
-        report, title="Demo Hardtrance Set", kind="set", genres=["hard_techno"]
+        report, title="Demo Hardstyle Set", kind="set", genres=["hard_techno"]
     )
-    assert names(plan["best"])[:2] == ["Hard Techno", "Hard Trance"]
+    assert names(plan["best"])[:2] == ["Hard Techno", "Hardstyle"]
+    # This one can be chosen too, so leaving it out is a choice.
+    plan = plan_tags(report, title="Demo Hardtrance Set", genres=["schranz"])
+    assert names(plan["best"])[0] == "Schranz"
+    assert "Hard Trance" not in names(plan["best"])
+
+
+def test_trance_and_techno(report):
+    plan = plan_tags(report, genres=["hard_trance"])
+    assert names(plan["best"])[0] == "Hard Trance"
+    assert not {"Techno", "Schranz", "Hard Techno"} & set(names(plan["best"]))
+    plan = plan_tags(report, genres=["schranz", "hard_trance"], tags="Techno")
+    assert names(plan["best"])[:2] == ["Schranz", "Hard Trance"]
+    assert "Techno" in names(plan["best"])
+    # Techno describes the others too, so it does not have to be chosen.
+    assert "Techno" in names(plan_tags(report, genres=["schranz"])["best"])
+    plan = plan_tags(report, title="Demo Hardtrance Set", kind="set")
+    assert plan["genres"] == ["hard_trance"]
+    # Nothing is known about it until it has its own evaluation.
+    assert plan["style"] == "Hard Trance"
+    genres = report["genres"] | {"hard_trance": report["genres"]["hard_techno"]}
+    plan = plan_tags(
+        report | {"genres": genres}, title="Demo Hardtrance Set", kind="set"
+    )
     assert plan["style"] is None
 
 
@@ -202,7 +235,7 @@ async def test_genres_are_scanned_apart(hass, session, entry):
     await setup(hass, entry)
     report = entry.runtime_data.scene.data
     assert report["sample"]["used"] == 240
-    assert report["genres"].keys() == {"hard_techno", "industrial"}
+    assert report["genres"].keys() == {g.key for g in GENRES} - {"schranz"}
     part = report["genres"]["hard_techno"]
     assert "Warehouse" in names(part["tags"])
     assert "Warehouse" not in names(report["tags"])
@@ -243,3 +276,56 @@ async def test_report_of_an_older_version_stays(hass, hass_storage, session, ent
     assert searches(session) == before
     assert entry.runtime_data.scene.due
     assert (await async_page_data(hass, entry))["genres"] == {}
+
+
+async def test_kind_is_the_same_everywhere(hass, hass_ws_client, session, entry):
+    await setup(hass, entry)
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("select", DOMAIN, f"{ONE}_kind")
+    assert hass.states.get(entity_id).state == "original"
+    assert registry.async_get(entity_id).entity_category == "config"
+    # A set is neither of the two.
+    assert not registry.async_get_entity_id("select", DOMAIN, f"{A_SET}_kind")
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": entity_id, "option": "edit"},
+        blocking=True,
+    )
+    data = await async_page_data(hass, entry)
+    assert data["tracks"][0]["kind"] == "edit"
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "track_radar/kind", "track": ONE, "kind": "original"}
+    )
+    assert (await client.receive_json())["success"]
+    assert hass.states.get(entity_id).state == "original"
+
+
+async def test_only_missing_genres_are_scanned(
+    hass, hass_storage, session, entry, freezer
+):
+    serve(session, scene(dt_util.utcnow()))
+    await setup(hass, entry)
+    before = searches(session)
+    key = f"{DOMAIN}.{entry.entry_id}.scene"
+    await hass.config_entries.async_unload(entry.entry_id)
+    # As after an interrupted scan, or an update with a new genre.
+    del hass_storage[key]["data"]["genres"]["bochka"]
+    freezer.tick(timedelta(hours=2))
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert searches(session) == before + 48
+    assert "bochka" in hass_storage[key]["data"]["genres"]
+    # The next look at everything is still a week after the first one.
+    left = entry.runtime_data.scene.update_interval
+    assert timedelta(days=6, hours=21) < left < timedelta(days=6, hours=23)
+
+    # Asking for a scan reads everything again.
+    await hass.services.async_call(
+        DOMAIN, "scan_scene", {"config_entry_id": entry.entry_id}, blocking=True
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert searches(session) == 2 * before + 48
