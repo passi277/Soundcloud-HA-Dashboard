@@ -118,3 +118,25 @@ def track(number: int, title: str | None = None, **changes) -> dict[str, Any]:
 
 def page(*items, next_href: str | None = None) -> FakeResponse:
     return FakeResponse(body={"collection": list(items), "next_href": next_href})
+
+
+def account(number: int, followers: int | None = 10, **changes) -> dict[str, Any]:
+    return {
+        "kind": "user",
+        "urn": f"soundcloud:users:10{number}",
+        "username": f"Invented Account {number}",
+        "permalink_url": f"https://soundcloud.com/invented-{number}",
+        "followers_count": followers,
+        **changes,
+    }
+
+
+def comment(number: int, seconds: float | None, **changes) -> dict[str, Any]:
+    return {
+        "kind": "comment",
+        "urn": "soundcloud:comments:1",
+        "body": "Invented comment text",
+        "timestamp": None if seconds is None else int(seconds * 1000),
+        "user_urn": f"soundcloud:users:10{number}",
+        **changes,
+    }

@@ -18,7 +18,10 @@
       "reauth_confirm": {
         "title": "Renew credentials",
         "description": "SoundCloud rejected the stored credentials. Please enter them again.",
-        "data": { "client_id": "Client ID", "client_secret": "Client secret" },
+        "data": {
+          "client_id": "Client ID",
+          "client_secret": "Client secret"
+        },
         "data_description": {
           "client_id": "Shown on the page of your app.",
           "client_secret": "Shown on the page of your app. Treat it like a password."
@@ -27,7 +30,10 @@
       "reconfigure": {
         "title": "Change credentials",
         "description": "Enter the new credentials of your app. Your sensors and their history are kept.",
-        "data": { "client_id": "Client ID", "client_secret": "Client secret" },
+        "data": {
+          "client_id": "Client ID",
+          "client_secret": "Client secret"
+        },
         "data_description": {
           "client_id": "Shown on the page of your app.",
           "client_secret": "Shown on the page of your app. Treat it like a password."
@@ -54,36 +60,173 @@
         "data": {
           "update_hours": "Update interval",
           "max_track_minutes": "Maximum track length",
-          "excluded_words": "Ignore uploads with these words in the title"
+          "excluded_words": "Ignore uploads with these words in the title",
+          "known_followers": "Well-known from this many followers",
+          "superfan_tracks": "Superfan from this many tracks",
+          "excluded_accounts": "Ignore these accounts",
+          "retention_days": "Deletion period for remembered accounts"
         },
         "data_description": {
           "update_hours": "How often the numbers are fetched.",
           "max_track_minutes": "Longer uploads count as DJ sets and are ignored.",
-          "excluded_words": "Only whole words match: \"set\" matches \"DJ-Set\" but not \"Reset\"."
+          "excluded_words": "Only whole words match: \"set\" matches \"DJ-Set\" but not \"Reset\".",
+          "known_followers": "From this number on, an account counts as a well-known supporter and triggers the alert.",
+          "superfan_tracks": "How many of your tracks an account must have liked or reposted.",
+          "excluded_accounts": "For platforms and repost channels. A whole word from the name or profile address, or the full profile URL.",
+          "retention_days": "The alert stores a check value and a date. They are deleted when an account has not shown up for this long."
         }
       }
     }
   },
   "entity": {
     "sensor": {
-      "followers": { "name": "Followers", "unit_of_measurement": "followers" },
+      "followers": {
+        "name": "Followers",
+        "unit_of_measurement": "followers"
+      },
       "tracks": {
         "name": "Tracks",
         "unit_of_measurement": "tracks",
-        "state_attributes": { "excluded_uploads": { "name": "Ignored uploads" } }
+        "state_attributes": {
+          "excluded_uploads": {
+            "name": "Ignored uploads"
+          }
+        }
       },
-      "total_plays": { "name": "Total plays", "unit_of_measurement": "plays" },
-      "plays": { "name": "Plays", "unit_of_measurement": "plays" },
-      "like_rate": { "name": "Like rate" },
-      "likes": { "name": "Likes", "unit_of_measurement": "likes" },
-      "reposts": { "name": "Reposts", "unit_of_measurement": "reposts" },
-      "comments": { "name": "Comments", "unit_of_measurement": "comments" },
-      "downloads": { "name": "Downloads", "unit_of_measurement": "downloads" }
+      "total_plays": {
+        "name": "Total plays",
+        "unit_of_measurement": "plays"
+      },
+      "plays": {
+        "name": "Plays",
+        "unit_of_measurement": "plays"
+      },
+      "like_rate": {
+        "name": "Like rate"
+      },
+      "likes": {
+        "name": "Likes",
+        "unit_of_measurement": "likes"
+      },
+      "reposts": {
+        "name": "Reposts",
+        "unit_of_measurement": "reposts"
+      },
+      "comments": {
+        "name": "Comments",
+        "unit_of_measurement": "comments"
+      },
+      "downloads": {
+        "name": "Downloads",
+        "unit_of_measurement": "downloads"
+      },
+      "known_supporters": {
+        "name": "Well-known supporters",
+        "unit_of_measurement": "accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Incomplete lists"
+          },
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "new_supporters": {
+        "name": "New supporters",
+        "unit_of_measurement": "accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Incomplete lists"
+          },
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "superfans": {
+        "name": "Superfans",
+        "unit_of_measurement": "accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Incomplete lists"
+          },
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "comment_hotspots": {
+        "name": "Comment hotspots",
+        "unit_of_measurement": "spots",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Incomplete lists"
+          },
+          "rows": {
+            "name": "Table"
+          }
+        }
+      }
+    },
+    "event": {
+      "new_supporters": {
+        "name": "New well-known supporters",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_supporters": "New supporters"
+            }
+          },
+          "count": {
+            "name": "Count"
+          },
+          "threshold": {
+            "name": "Threshold"
+          }
+        }
+      }
     }
   },
   "exceptions": {
-    "invalid_auth": { "message": "SoundCloud rejected the credentials." },
-    "rate_limited": { "message": "SoundCloud's request limit was reached." },
-    "update_failed": { "message": "The numbers could not be fetched: {error}" }
+    "invalid_auth": {
+      "message": "SoundCloud rejected the credentials."
+    },
+    "rate_limited": {
+      "message": "SoundCloud's request limit was reached."
+    },
+    "update_failed": {
+      "message": "The numbers could not be fetched: {error}"
+    },
+    "no_supporters_yet": {
+      "message": "Supporters have not been fetched yet. Please wait a few minutes."
+    },
+    "track_not_found": {
+      "message": "No evaluated track contains this text in its title."
+    }
+  },
+  "services": {
+    "get_supporters": {
+      "name": "Get supporters",
+      "description": "Returns accounts that liked or reposted your tracks, largest first. Does not start a new fetch.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Profile",
+          "description": "The configured profile."
+        },
+        "track": {
+          "name": "Track",
+          "description": "Part of the title. Leave empty for all tracks."
+        },
+        "min_followers": {
+          "name": "Minimum followers",
+          "description": "Leave out smaller accounts."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "How many accounts to return."
+        }
+      }
+    }
   }
 }

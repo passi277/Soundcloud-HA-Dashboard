@@ -108,7 +108,14 @@ async def test_options_change_selection(hass, session, entry):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"update_hours": 12, "max_track_minutes": 20, "excluded_words": []},
+        {
+            "update_hours": 12,
+            "max_track_minutes": 20,
+            "excluded_words": [],
+            "known_followers": 5000,
+            "superfan_tracks": 2,
+            "retention_days": 90,
+        },
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY

@@ -1,11 +1,12 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 1.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 2.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
 
-**Zweck:** Auswertung der eigenen, öffentlich sichtbaren Tracks.
+**Zweck:** Auswertung der eigenen, öffentlich sichtbaren Tracks und ihrer öffentlich
+sichtbaren Unterstützer.
 
 **Verarbeitete Daten**
 
@@ -14,9 +15,17 @@ betreibt.
 | Client-ID, Client-Secret, Token | lokal in Home Assistant | bis zum Entfernen der Integration |
 | Eigenes Profil: Name, Kennung, Adresse, Followerzahl | lokal in Home Assistant | Geräteeintrag bis zum Entfernen, Verlauf nach Einstellung von Home Assistant |
 | Eigene Tracks: Titel, Kennung, Adresse, Zähler | lokal in Home Assistant | wie oben |
+| Accounts, die eigene Tracks liken oder reposten: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
+| Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | wie oben |
+| Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
 
-Daten anderer Personen werden in Phase 1 nicht abgerufen. Vor Phase 2 wird dieser
-Text ergänzt.
+Schlägt ein Abruf fehl, bleibt die letzte Liste im Arbeitsspeicher, bis er wieder
+gelingt. Der Schlüssel für die Prüfwerte liegt in derselben Datei. Die Werte sind also
+pseudonym, nicht anonym. Die Löschfrist läuft nur, solange die Integration aktiv ist.
+
+Namen stehen in Attributen, die Home Assistant nicht aufzeichnet, und in der Antwort der
+Aktion. Wer diese Antwort in eigenen Automationen oder Nachrichten verwendet, speichert
+sie womöglich selbst.
 
 **Weitergabe:** keine. Die Integration ruft nur die API von SoundCloud auf.
 Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
@@ -24,5 +33,6 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 **Keine KI:** Die Integration übergibt keine Inhalte an KI-Dienste. Wer Home Assistant
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
-**Löschung:** Beim Entfernen der Integration werden Zugangsdaten und Token gelöscht.
+**Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token und
+gemerkte Accounts gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

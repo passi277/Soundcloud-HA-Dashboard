@@ -2,22 +2,33 @@
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
 
-from .api import RadarClient, TokenManager
+from .api import LikesBudget, RadarClient, TokenManager
 from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
+from .services import async_setup_services
+from .supporter_coordinator import SupportersCoordinator
 
-PLATFORMS = [Platform.SENSOR]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+PLATFORMS = [Platform.EVENT, Platform.SENSOR]
 
 
-def _token_store(hass: HomeAssistant, entry_id: str) -> Store[dict]:
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up the actions."""
+    async_setup_services(hass)
+    return True
+
+
+def _store(hass: HomeAssistant, entry_id: str, name: str) -> Store[dict]:
     return Store(
         hass,
         STORAGE_VERSION,
-        f"{DOMAIN}.{entry_id}.token",
+        f"{DOMAIN}.{entry_id}.{name}",
         private=True,
         atomic_writes=True,
     )
@@ -25,7 +36,9 @@ def _token_store(hass: HomeAssistant, entry_id: str) -> Store[dict]:
 
 async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> bool:
     """Set up Track Radar from a config entry."""
-    store = _token_store(hass, entry.entry_id)
+    store = _store(hass, entry.entry_id, "token")
+    supporter_store = _store(hass, entry.entry_id, "supporters")
+    stored = await supporter_store.async_load() or {}
     tokens = TokenManager(
         async_get_clientsession(hass),
         entry.data[CONF_CLIENT_ID],
@@ -33,12 +46,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         state=await store.async_load(),
         save=store.async_save,
     )
-    client = RadarClient(async_get_clientsession(hass), tokens)
+    client = RadarClient(
+        async_get_clientsession(hass),
+        tokens,
+        likes_budget=LikesBudget(stored.get("likes_requests", ())),
+    )
     counters = CountersCoordinator(hass, entry, client)
     await counters.async_config_entry_first_refresh()
-    entry.runtime_data = TrackRadarData(client, counters)
+    supporters = SupportersCoordinator(
+        hass, entry, client, counters, supporter_store, stored
+    )
+    entry.runtime_data = TrackRadarData(client, counters, supporters)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Reading all lists takes a while and must not delay or break the counters.
+    entry.async_create_background_task(
+        hass, supporters.async_refresh(), "track_radar supporters"
+    )
     return True
 
 
@@ -49,7 +73,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:
     """Delete everything that was stored for the entry."""
-    await _token_store(hass, entry.entry_id).async_remove()
+    for name in ("token", "supporters"):
+        await _store(hass, entry.entry_id, name).async_remove()
 
 
 async def async_remove_config_entry_device(

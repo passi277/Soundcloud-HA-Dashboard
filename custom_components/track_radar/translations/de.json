@@ -18,7 +18,10 @@
       "reauth_confirm": {
         "title": "Zugangsdaten erneuern",
         "description": "SoundCloud hat die gespeicherten Zugangsdaten abgelehnt. Bitte gib sie erneut ein.",
-        "data": { "client_id": "Client-ID", "client_secret": "Client-Secret" },
+        "data": {
+          "client_id": "Client-ID",
+          "client_secret": "Client-Secret"
+        },
         "data_description": {
           "client_id": "Steht auf der Seite deiner App.",
           "client_secret": "Steht auf der Seite deiner App. Behandle es wie ein Passwort."
@@ -27,7 +30,10 @@
       "reconfigure": {
         "title": "Zugangsdaten ändern",
         "description": "Gib die neuen Zugangsdaten deiner App ein. Sensoren und Verlauf bleiben erhalten.",
-        "data": { "client_id": "Client-ID", "client_secret": "Client-Secret" },
+        "data": {
+          "client_id": "Client-ID",
+          "client_secret": "Client-Secret"
+        },
         "data_description": {
           "client_id": "Steht auf der Seite deiner App.",
           "client_secret": "Steht auf der Seite deiner App. Behandle es wie ein Passwort."
@@ -54,36 +60,173 @@
         "data": {
           "update_hours": "Abrufintervall",
           "max_track_minutes": "Maximale Tracklänge",
-          "excluded_words": "Uploads mit diesen Wörtern im Titel ignorieren"
+          "excluded_words": "Uploads mit diesen Wörtern im Titel ignorieren",
+          "known_followers": "Bekannt ab so vielen Followern",
+          "superfan_tracks": "Superfan ab so vielen Tracks",
+          "excluded_accounts": "Diese Accounts ignorieren",
+          "retention_days": "Löschfrist für gemerkte Accounts"
         },
         "data_description": {
           "update_hours": "Wie oft die Zahlen abgerufen werden.",
           "max_track_minutes": "Längere Uploads gelten als DJ-Set und werden ignoriert.",
-          "excluded_words": "Es zählen nur ganze Wörter: „set“ trifft „DJ-Set“, aber nicht „Reset“."
+          "excluded_words": "Es zählen nur ganze Wörter: „set“ trifft „DJ-Set“, aber nicht „Reset“.",
+          "known_followers": "Ab dieser Zahl gilt ein Account als bekannter Unterstützer und löst den Alarm aus.",
+          "superfan_tracks": "Wie viele deiner Tracks ein Account geliked oder repostet haben muss.",
+          "excluded_accounts": "Für Plattformen und Repost-Kanäle. Ein ganzes Wort aus Name oder Profiladresse, oder die komplette Profil-URL.",
+          "retention_days": "Für den Alarm werden Prüfwert und Datum gespeichert. Sie werden gelöscht, wenn ein Account so lange nicht mehr auftaucht."
         }
       }
     }
   },
   "entity": {
     "sensor": {
-      "followers": { "name": "Follower", "unit_of_measurement": "Follower" },
+      "followers": {
+        "name": "Follower",
+        "unit_of_measurement": "Follower"
+      },
       "tracks": {
         "name": "Tracks",
         "unit_of_measurement": "Tracks",
-        "state_attributes": { "excluded_uploads": { "name": "Ignorierte Uploads" } }
+        "state_attributes": {
+          "excluded_uploads": {
+            "name": "Ignorierte Uploads"
+          }
+        }
       },
-      "total_plays": { "name": "Plays gesamt", "unit_of_measurement": "Plays" },
-      "plays": { "name": "Plays", "unit_of_measurement": "Plays" },
-      "like_rate": { "name": "Like-Quote" },
-      "likes": { "name": "Likes", "unit_of_measurement": "Likes" },
-      "reposts": { "name": "Reposts", "unit_of_measurement": "Reposts" },
-      "comments": { "name": "Kommentare", "unit_of_measurement": "Kommentare" },
-      "downloads": { "name": "Downloads", "unit_of_measurement": "Downloads" }
+      "total_plays": {
+        "name": "Plays gesamt",
+        "unit_of_measurement": "Plays"
+      },
+      "plays": {
+        "name": "Plays",
+        "unit_of_measurement": "Plays"
+      },
+      "like_rate": {
+        "name": "Like-Quote"
+      },
+      "likes": {
+        "name": "Likes",
+        "unit_of_measurement": "Likes"
+      },
+      "reposts": {
+        "name": "Reposts",
+        "unit_of_measurement": "Reposts"
+      },
+      "comments": {
+        "name": "Kommentare",
+        "unit_of_measurement": "Kommentare"
+      },
+      "downloads": {
+        "name": "Downloads",
+        "unit_of_measurement": "Downloads"
+      },
+      "known_supporters": {
+        "name": "Bekannte Unterstützer",
+        "unit_of_measurement": "Accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Unvollständige Listen"
+          },
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "new_supporters": {
+        "name": "Neue Unterstützer",
+        "unit_of_measurement": "Accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Unvollständige Listen"
+          },
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "superfans": {
+        "name": "Superfans",
+        "unit_of_measurement": "Accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Unvollständige Listen"
+          },
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "comment_hotspots": {
+        "name": "Kommentar-Hotspots",
+        "unit_of_measurement": "Stellen",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Unvollständige Listen"
+          },
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      }
+    },
+    "event": {
+      "new_supporters": {
+        "name": "Neue bekannte Unterstützer",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_supporters": "Neue Unterstützer"
+            }
+          },
+          "count": {
+            "name": "Anzahl"
+          },
+          "threshold": {
+            "name": "Schwelle"
+          }
+        }
+      }
     }
   },
   "exceptions": {
-    "invalid_auth": { "message": "SoundCloud hat die Zugangsdaten abgelehnt." },
-    "rate_limited": { "message": "Das Anfragelimit von SoundCloud ist erreicht." },
-    "update_failed": { "message": "Die Zahlen konnten nicht abgerufen werden: {error}" }
+    "invalid_auth": {
+      "message": "SoundCloud hat die Zugangsdaten abgelehnt."
+    },
+    "rate_limited": {
+      "message": "Das Anfragelimit von SoundCloud ist erreicht."
+    },
+    "update_failed": {
+      "message": "Die Zahlen konnten nicht abgerufen werden: {error}"
+    },
+    "no_supporters_yet": {
+      "message": "Die Unterstützer wurden noch nicht abgerufen. Bitte warte ein paar Minuten."
+    },
+    "track_not_found": {
+      "message": "Kein ausgewerteter Track enthält diesen Text im Titel."
+    }
+  },
+  "services": {
+    "get_supporters": {
+      "name": "Unterstützer abrufen",
+      "description": "Gibt Accounts zurück, die deine Tracks geliked oder repostet haben, die größten zuerst. Startet keinen neuen Abruf.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Profil",
+          "description": "Das eingerichtete Profil."
+        },
+        "track": {
+          "name": "Track",
+          "description": "Teil des Titels. Leer lassen für alle Tracks."
+        },
+        "min_followers": {
+          "name": "Mindestens Follower",
+          "description": "Kleinere Accounts weglassen."
+        },
+        "limit": {
+          "name": "Höchstzahl",
+          "description": "Wie viele Accounts zurückgegeben werden."
+        }
+      }
+    }
   }
 }

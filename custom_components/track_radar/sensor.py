@@ -19,6 +19,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .api import Track
 from .const import DOMAIN
 from .coordinator import CountersCoordinator, CountersData, TrackRadarConfigEntry
+from .supporter_coordinator import SupportersCoordinator, SupportersData
+
+# Rows in an attribute. The action returns more.
+MAX_ROWS = 25
 
 PARALLEL_UPDATES = 0
 
@@ -36,6 +40,14 @@ class TrackSensorDescription(SensorEntityDescription):
     """Describes a track sensor."""
 
     value_fn: Callable[[Track], float | None]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SupporterSensorDescription(SensorEntityDescription):
+    """Describes a sensor about supporters, with a table as attribute."""
+
+    value_fn: Callable[[SupportersData], int]
+    rows_fn: Callable[[SupportersCoordinator, SupportersData], list[dict[str, Any]]]
 
 
 # Counters use TOTAL and not TOTAL_INCREASING: they can drop, for example when
@@ -59,6 +71,37 @@ PROFILE_SENSORS = (
         translation_key="total_plays",
         state_class=SensorStateClass.TOTAL,
         value_fn=lambda data: data.total_plays,
+    ),
+)
+
+SUPPORTER_SENSORS = (
+    SupporterSensorDescription(
+        key="known_supporters",
+        translation_key="known_supporters",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: len(data.known),
+        rows_fn=lambda c, data: [c.as_row(s) for s in data.known[:MAX_ROWS]],
+    ),
+    SupporterSensorDescription(
+        key="new_supporters",
+        translation_key="new_supporters",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: len(data.recent),
+        rows_fn=lambda c, data: [c.as_row(s) for s in data.recent[:MAX_ROWS]],
+    ),
+    SupporterSensorDescription(
+        key="superfans",
+        translation_key="superfans",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: len(data.superfans),
+        rows_fn=lambda c, data: [c.as_row(s) for s in data.superfans[:MAX_ROWS]],
+    ),
+    SupporterSensorDescription(
+        key="comment_hotspots",
+        translation_key="comment_hotspots",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda data: sum(len(spots) for spots in data.hotspots.values()),
+        rows_fn=lambda c, data: c.hotspot_rows()[:MAX_ROWS],
     ),
 )
 
@@ -117,6 +160,10 @@ async def async_setup_entry(
     coordinator = entry.runtime_data.counters
     profile_device_id = coordinator.async_profile_device_id()
     async_add_entities(ProfileSensor(coordinator, d) for d in PROFILE_SENSORS)
+    async_add_entities(
+        SupporterSensor(entry.runtime_data.supporters, d, coordinator.data.profile.urn)
+        for d in SUPPORTER_SENSORS
+    )
 
     known: set[str] = set()
 
@@ -165,6 +212,43 @@ class ProfileSensor(CoordinatorEntity[CountersCoordinator], SensorEntity):
         if self.entity_description.attributes_fn is None:
             return None
         return self.entity_description.attributes_fn(self.coordinator.data)
+
+
+class SupporterSensor(CoordinatorEntity[SupportersCoordinator], SensorEntity):
+    """A number about supporters. The table must never reach the recorder."""
+
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"rows"})
+    entity_description: SupporterSensorDescription
+
+    def __init__(
+        self,
+        coordinator: SupportersCoordinator,
+        description: SupporterSensorDescription,
+        urn: str,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{urn}_{description.key}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, urn)})
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the value, unknown until the first update is done."""
+        if (data := self.coordinator.data) is None:
+            return None
+        return self.entity_description.value_fn(data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the table."""
+        if (data := self.coordinator.data) is None:
+            return None
+        return {
+            "incomplete_lists": data.incomplete,
+            "rows": self.entity_description.rows_fn(self.coordinator, data),
+        }
 
 
 class TrackSensor(CoordinatorEntity[CountersCoordinator], SensorEntity):

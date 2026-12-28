@@ -105,3 +105,50 @@ class TrackPage:
 
     tracks: tuple[Track, ...]
     complete: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Account:
+    """An account that liked or reposted a track. Kept in memory only."""
+
+    urn: str
+    username: str
+    permalink_url: str | None
+    followers: int | None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> Account:
+        """Build an account from a user object."""
+        return cls(
+            urn=_required(data, "urn"),
+            username=_required(data, "username"),
+            permalink_url=_text(data.get("permalink_url")),
+            followers=_count(data.get("followers_count")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CommentMark:
+    """Who commented at which position. The text is dropped on purpose."""
+
+    user_urn: str
+    position_ms: int
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> CommentMark | None:
+        """Build a mark, or return None for a comment without a position."""
+        position = data.get("timestamp")
+        # The specification says string, its example shows a number.
+        if isinstance(position, str) and position.isdecimal():
+            position = int(position)
+        if (position := _count(position)) is None:
+            return None
+        return cls(user_urn=_required(data, "user_urn"), position_ms=position)
+
+
+@dataclass(frozen=True, slots=True)
+class Listing[T]:
+    """Entries of a list, and whether that was the whole list."""
+
+    items: tuple[T, ...]
+    complete: bool

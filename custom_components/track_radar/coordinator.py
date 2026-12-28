@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -32,6 +33,9 @@ from .const import (
 )
 from .selection import is_selected
 
+if TYPE_CHECKING:
+    from .supporter_coordinator import SupportersCoordinator
+
 # A track must be missing from this many complete lists in a row before the
 # integration asks whether it is gone.
 MISSES_BEFORE_CHECK = 2
@@ -43,6 +47,7 @@ class TrackRadarData:
 
     client: RadarClient
     counters: CountersCoordinator
+    supporters: SupportersCoordinator
 
 
 type TrackRadarConfigEntry = ConfigEntry[TrackRadarData]

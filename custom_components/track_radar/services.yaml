@@ -1,0 +1,24 @@
+get_supporters:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: track_radar
+    track:
+      selector:
+        text:
+    min_followers:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10000000
+          mode: box
+    limit:
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 500
+          mode: box

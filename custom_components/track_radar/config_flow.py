@@ -37,18 +37,26 @@ from .api import (
 from .const import (
     CONF_CLIENT_ID,
     CONF_CLIENT_SECRET,
+    CONF_EXCLUDED_ACCOUNTS,
     CONF_EXCLUDED_WORDS,
+    CONF_KNOWN_FOLLOWERS,
     CONF_MAX_TRACK_MINUTES,
     CONF_PROFILE_URL,
+    CONF_RETENTION_DAYS,
+    CONF_SUPERFAN_TRACKS,
     CONF_UPDATE_HOURS,
     CONF_USER_URN,
     DEFAULT_EXCLUDED_WORDS,
+    DEFAULT_KNOWN_FOLLOWERS,
     DEFAULT_MAX_TRACK_MINUTES,
+    DEFAULT_RETENTION_DAYS,
+    DEFAULT_SUPERFAN_TRACKS,
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
 )
 
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+_TEXT_LIST = TextSelector(TextSelectorConfig(multiple=True))
 
 CREDENTIALS = {
     probatio.Required(CONF_CLIENT_ID): TextSelector(),
@@ -65,27 +73,45 @@ USER_SCHEMA = probatio.Schema(
 )
 
 
-def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
-    return NumberSelector(
-        NumberSelectorConfig(
-            min=minimum,
-            max=maximum,
-            step=1,
-            unit_of_measurement=unit,
-            mode=NumberSelectorMode.BOX,
-        )
+def _number(minimum: int, maximum: int, unit: str | None = None) -> NumberSelector:
+    config = NumberSelectorConfig(
+        min=minimum, max=maximum, step=1, mode=NumberSelectorMode.BOX
     )
+    if unit:
+        config["unit_of_measurement"] = unit
+    return NumberSelector(config)
 
 
 OPTIONS_SCHEMA = probatio.Schema(
     {
         probatio.Required(CONF_UPDATE_HOURS): _number(1, 24, "h"),
         probatio.Required(CONF_MAX_TRACK_MINUTES): _number(1, 600, "min"),
-        probatio.Optional(CONF_EXCLUDED_WORDS, default=[]): TextSelector(
-            TextSelectorConfig(multiple=True)
-        ),
+        probatio.Optional(CONF_EXCLUDED_WORDS, default=[]): _TEXT_LIST,
+        probatio.Required(CONF_KNOWN_FOLLOWERS): _number(1, 10_000_000),
+        probatio.Required(CONF_SUPERFAN_TRACKS): _number(2, 100),
+        probatio.Optional(CONF_EXCLUDED_ACCOUNTS, default=[]): _TEXT_LIST,
+        probatio.Required(CONF_RETENTION_DAYS): _number(1, 365, "d"),
     }
 )
+
+
+DEFAULT_OPTIONS = {
+    CONF_UPDATE_HOURS: DEFAULT_UPDATE_HOURS,
+    CONF_MAX_TRACK_MINUTES: DEFAULT_MAX_TRACK_MINUTES,
+    CONF_EXCLUDED_WORDS: list(DEFAULT_EXCLUDED_WORDS),
+    CONF_KNOWN_FOLLOWERS: DEFAULT_KNOWN_FOLLOWERS,
+    CONF_SUPERFAN_TRACKS: DEFAULT_SUPERFAN_TRACKS,
+    CONF_EXCLUDED_ACCOUNTS: [],
+    CONF_RETENTION_DAYS: DEFAULT_RETENTION_DAYS,
+}
+
+
+def _clean_option(value: Any) -> int | list[str]:
+    """Return whole numbers and lists without blanks and duplicates."""
+    if isinstance(value, list):
+        words = (word.strip() for word in value)
+        return list(dict.fromkeys(word for word in words if word))
+    return int(value)
 
 
 def normalize_profile_url(value: str) -> str | None:
@@ -239,23 +265,13 @@ class TrackRadarOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Show the settings."""
         if user_input is not None:
-            words = (w.strip() for w in user_input.get(CONF_EXCLUDED_WORDS, []))
             return self.async_create_entry(
-                data={
-                    CONF_UPDATE_HOURS: int(user_input[CONF_UPDATE_HOURS]),
-                    CONF_MAX_TRACK_MINUTES: int(user_input[CONF_MAX_TRACK_MINUTES]),
-                    CONF_EXCLUDED_WORDS: list(dict.fromkeys(w for w in words if w)),
-                }
+                data={key: _clean_option(value) for key, value in user_input.items()}
             )
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
                 OPTIONS_SCHEMA,
-                {
-                    CONF_UPDATE_HOURS: DEFAULT_UPDATE_HOURS,
-                    CONF_MAX_TRACK_MINUTES: DEFAULT_MAX_TRACK_MINUTES,
-                    CONF_EXCLUDED_WORDS: list(DEFAULT_EXCLUDED_WORDS),
-                    **self.config_entry.options,
-                },
+                {**DEFAULT_OPTIONS, **self.config_entry.options},
             ),
         )

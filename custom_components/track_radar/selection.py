@@ -6,6 +6,14 @@ import re
 from .api import Track
 
 
+def contains_word(text: str, word: str) -> bool:
+    """Return whether a text contains a whole word, ignoring case."""
+    word = word.strip()
+    return bool(word) and bool(
+        re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE)
+    )
+
+
 def is_selected(track: Track, words: Iterable[str], max_minutes: float) -> bool:
     """Return whether an upload is a track and not a DJ set.
 
@@ -13,8 +21,4 @@ def is_selected(track: Track, words: Iterable[str], max_minutes: float) -> bool:
     """
     if track.duration_ms is not None and track.duration_ms > max_minutes * 60_000:
         return False
-    return not any(
-        re.search(rf"(?<!\w){re.escape(word.strip())}(?!\w)", track.title, re.I)
-        for word in words
-        if word.strip()
-    )
+    return not any(contains_word(track.title, word) for word in words)

@@ -11,8 +11,9 @@ import aiohttp
 from yarl import URL
 
 from .auth import TIMEOUT, TokenManager, parse_seconds
+from .budget import LikesBudget
 from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
-from .models import Profile, Track, TrackPage
+from .models import Account, CommentMark, Listing, Profile, Track, TrackPage
 
 BASE_URL = URL("https://api.soundcloud.com")
 PAGE_SIZE = 200
@@ -46,11 +47,13 @@ class RadarClient:
         session: aiohttp.ClientSession,
         tokens: TokenManager,
         *,
+        likes_budget: LikesBudget | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """Initialize the client."""
         self._session = session
         self._tokens = tokens
+        self.likes_budget = likes_budget or LikesBudget()
         self._sleep = sleep
         self._throttle = asyncio.Lock()
         self._next_request = 0.0
@@ -95,6 +98,58 @@ class RadarClient:
                 continue
             tracks[track.urn] = track
         return TrackPage(tuple(tracks.values()), complete)
+
+    async def async_get_likers(self, track_urn: str) -> Listing[Account]:
+        """Fetch the accounts that like a track."""
+        return await self._async_get_accounts(
+            (BASE_URL / "tracks" / track_urn / "favoriters").with_query(
+                limit=str(PAGE_SIZE), linked_partitioning="true"
+            )
+        )
+
+    async def async_get_reposters(self, track_urn: str) -> Listing[Account]:
+        """Fetch the accounts that reposted a track."""
+        # Paging is not documented as a parameter here, only in the response.
+        listing = await self._async_get_accounts(
+            (BASE_URL / "tracks" / track_urn / "reposters").with_query(
+                limit=str(PAGE_SIZE)
+            )
+        )
+        # Exactly one full page probably means that the rest is missing.
+        return Listing(
+            listing.items, listing.complete and len(listing.items) != PAGE_SIZE
+        )
+
+    async def async_get_comment_marks(self, track_urn: str) -> Listing[CommentMark]:
+        """Fetch the positions of the comments on a track, without their text."""
+        items, complete = await self._async_get_all(
+            (BASE_URL / "tracks" / track_urn / "comments").with_query(
+                limit=str(PAGE_SIZE), linked_partitioning="true"
+            )
+        )
+        marks: list[CommentMark] = []
+        for item in items:
+            try:
+                mark = CommentMark.from_api(item)
+            except ApiError:
+                complete = False
+                continue
+            if mark:
+                marks.append(mark)
+        return Listing(tuple(marks), complete)
+
+    async def _async_get_accounts(self, url: URL) -> Listing[Account]:
+        items, complete = await self._async_get_all(url)
+        accounts: dict[str, Account] = {}
+        for item in items:
+            try:
+                account = Account.from_api(item)
+            except ApiError:
+                # A deleted account must not break the whole list.
+                complete = False
+                continue
+            accounts[account.urn] = account
+        return Listing(tuple(accounts.values()), complete)
 
     async def _async_get_all(self, url: URL) -> tuple[list[dict[str, Any]], bool]:
         """Follow the pages of a list.
@@ -141,6 +196,8 @@ class RadarClient:
         problem = "API could not be reached"
         for attempt in range(1, MAX_ATTEMPTS + 1):
             token = await self._tokens.async_get_token(rejected)
+            if url.path.endswith("/favoriters"):
+                self.likes_budget.take()
             await self._async_wait_for_slot()
             # "from None" keeps request headers out of tracebacks.
             try:

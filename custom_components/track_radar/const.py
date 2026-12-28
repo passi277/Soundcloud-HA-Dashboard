@@ -20,3 +20,17 @@ DEFAULT_MAX_TRACK_MINUTES: Final = 15
 DEFAULT_EXCLUDED_WORDS: Final = ("set", "sets", "djset", "liveset")
 
 STORAGE_VERSION: Final = 1
+
+# Supporters
+CONF_KNOWN_FOLLOWERS: Final = "known_followers"
+CONF_SUPERFAN_TRACKS: Final = "superfan_tracks"
+CONF_EXCLUDED_ACCOUNTS: Final = "excluded_accounts"
+CONF_RETENTION_DAYS: Final = "retention_days"
+
+DEFAULT_KNOWN_FOLLOWERS: Final = 5000
+DEFAULT_SUPERFAN_TRACKS: Final = 2
+DEFAULT_RETENTION_DAYS: Final = 90
+
+# How long a supporter counts as new on the dashboard.
+NEW_DAYS: Final = 7
+EVENT_NEW_SUPPORTERS: Final = "new_supporters"
