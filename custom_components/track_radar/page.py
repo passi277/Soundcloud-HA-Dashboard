@@ -21,16 +21,19 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, LOGGER
+from .counter_log import COUNTERS
 from .scene import DIFFERENT, niches
 from .tag_advice import advise, combo_table, tag_table
 
 if TYPE_CHECKING:
+    from .api import Track
     from .coordinator import TrackRadarConfigEntry
+    from .hotspots import Hotspot
+    from .supporters import Supporter
 
 PANEL_PATH = "track-radar"
 FILES = Path(__file__).parent / "frontend"
 HISTORY = timedelta(days=400)
-COUNTERS = ("plays", "likes", "reposts", "comments", "downloads")
 
 
 async def async_setup_page(hass: HomeAssistant) -> None:
@@ -110,9 +113,14 @@ async def ws_page(
 
 
 async def _async_history(
-    hass: HomeAssistant, current: dict[str, int | None]
+    hass: HomeAssistant,
+    current: dict[str, int | None],
+    logged: dict[str, dict[date, int]],
 ) -> tuple[list[str], dict[str, list[int | None]]]:
-    """Return one value per day for every unique ID, ending with today."""
+    """Return one value per day for every counter, ending with today.
+
+    Counters with an entity come from the statistics, the others from our log.
+    """
     registry = er.async_get(hass)
     entities = {
         entity_id: unique_id
@@ -137,7 +145,7 @@ async def _async_history(
             None,
             {"state"},
         )
-    known: dict[str, dict[date, int]] = {
+    known: dict[str, dict[date, int]] = logged | {
         entities[entity_id]: {
             dt_util.as_local(
                 datetime.fromtimestamp(item["start"], dt_util.UTC)
@@ -210,6 +218,64 @@ def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
     }
 
 
+def _upload(
+    track: Track,
+    series: dict[str, list[int | None]],
+    hotspots: dict[str, list[Hotspot]],
+) -> dict[str, Any]:
+    """Describe what tracks and sets have in common."""
+    return {
+        "id": track.urn,
+        "title": track.title,
+        "url": track.permalink_url,
+        "seconds": (track.duration_ms or 0) // 1000,
+        "series": {key: series[f"{track.urn}_{key}"] for key in COUNTERS},
+        "tags": list(track.tags),
+        "hotspots": [
+            {"at": spot.start_ms // 1000, "people": spot.people}
+            for spot in hotspots.get(track.urn, ())
+        ],
+    }
+
+
+def _supporters(accounts: list[Supporter], fresh: set[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": account.username,
+            "url": account.permalink_url,
+            "followers": account.followers,
+            "liked": sorted(account.liked),
+            "reposted": sorted(account.reposted),
+            "fresh": account.urn in fresh,
+        }
+        for account in accounts
+    ]
+
+
+def _removals(entry: TrackRadarConfigEntry) -> list[dict[str, Any]]:
+    supporters = entry.runtime_data.supporters
+    rows = []
+    for removal in supporters.presence.removals():
+        person = supporters.people.get(removal.user_urn)
+        account = person.account if person else None
+        rows.append(
+            {
+                "kind": removal.kind,
+                "track": removal.track_urn,
+                "at": removal.at,
+                "position": None
+                if removal.position_ms is None
+                else removal.position_ms // 1000,
+                "confirmed": removal.confirmed,
+                "name": account.username if account else None,
+                "url": account.permalink_url if account else None,
+                "followers": account.followers if account else None,
+                "gone": bool(person and person.gone),
+            }
+        )
+    return rows
+
+
 async def async_page_data(
     hass: HomeAssistant, entry: TrackRadarConfigEntry
 ) -> dict[str, Any]:
@@ -220,10 +286,15 @@ async def async_page_data(
     profile = counters.profile
 
     current = {f"{profile.urn}_followers": profile.followers}
-    for track in tracks:
+    sets = list(counters.sets.values())
+    logged: dict[str, dict[date, int]] = {}
+    for track in sets:
+        for key in COUNTERS:
+            logged[f"{track.urn}_{key}"] = data.counters.sets_log.series(track.urn, key)
+    for track in (*tracks, *sets):
         for key in COUNTERS:
             current[f"{track.urn}_{key}"] = getattr(track, key)
-    dates, series = await _async_history(hass, current)
+    dates, series = await _async_history(hass, current, logged)
 
     report = data.scene.data
     rows = []
@@ -231,13 +302,8 @@ async def async_page_data(
         advice = advise(report, [track])[0]
         mistakes = advice["mistakes"]
         rows.append(
-            {
-                "id": track.urn,
-                "title": track.title,
-                "url": track.permalink_url,
-                "seconds": (track.duration_ms or 0) // 1000,
-                "series": {key: series[f"{track.urn}_{key}"] for key in COUNTERS},
-                "tags": list(track.tags),
+            _upload(track, series, supporters.hotspots if supporters else {})
+            | {
                 "bad": [tag for m in mistakes for tag in m["found"]]
                 + [row["tag"] for row in advice["review"]],
                 "add": [
@@ -247,12 +313,6 @@ async def async_page_data(
                 ],
                 "tip": [row["tag"] for row in advice["tags"]] if report else None,
                 "mistake": mistakes[0] if mistakes else None,
-                "hotspots": [
-                    {"at": spot.start_ms // 1000, "people": spot.people}
-                    for spot in (supporters.hotspots if supporters else {}).get(
-                        track.urn, ()
-                    )
-                ],
             }
         )
 
@@ -268,7 +328,14 @@ async def async_page_data(
         "dates": dates,
         "followers_series": series[f"{profile.urn}_followers"],
         "tracks": rows,
+        "sets": [
+            _upload(track, series, supporters.set_hotspots if supporters else {})
+            for track in sets
+        ],
         "supporters": None,
+        "set_supporters": None,
+        "removed": _removals(entry),
+        "removed_since": data.supporters.presence.since,
         "followers": None,
         "place_sample": None,
         "scene_enabled": data.scene.enabled,
@@ -292,17 +359,8 @@ async def async_page_data(
         fresh = {account.urn for account in supporters.recent}
         sample = supporters.places
         result |= {
-            "supporters": [
-                {
-                    "name": account.username,
-                    "url": account.permalink_url,
-                    "followers": account.followers,
-                    "liked": sorted(account.liked),
-                    "reposted": sorted(account.reposted),
-                    "fresh": account.urn in fresh,
-                }
-                for account in supporters.known
-            ],
+            "supporters": _supporters(supporters.known, fresh),
+            "set_supporters": _supporters(supporters.set_supporters, set()),
             "followers": None
             if supporters.known_followers is None
             else data.supporters.follower_rows(),

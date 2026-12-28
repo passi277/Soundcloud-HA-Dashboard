@@ -56,8 +56,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         likes_budget=LikesBudget(stored.get("likes_requests", ())),
     )
     history_store = _store(hass, entry.entry_id, "history")
+    sets_store = _store(hass, entry.entry_id, "sets")
     counters = CountersCoordinator(
-        hass, entry, client, history_store, await history_store.async_load()
+        hass,
+        entry,
+        client,
+        history_store,
+        await history_store.async_load(),
+        sets_store,
+        await sets_store.async_load(),
     )
     await counters.async_config_entry_first_refresh()
     supporters = SupportersCoordinator(
@@ -97,7 +104,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:
     """Delete everything that was stored for the entry."""
-    for name in ("token", "supporters", "scene", "history"):
+    for name in ("token", "supporters", "scene", "history", "sets"):
         await _store(hass, entry.entry_id, name).async_remove()
 
 

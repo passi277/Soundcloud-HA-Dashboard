@@ -47,6 +47,7 @@ async def async_get_config_entry_diagnostics(
                         s.followers is None for s in found.all.values()
                     ),
                     "known": len(found.known),
+                    "removals": len(supporters.presence.removals()),
                     "superfans": len(found.superfans),
                     "hotspots": sum(len(h) for h in found.hotspots.values()),
                     "incomplete_lists": found.incomplete,

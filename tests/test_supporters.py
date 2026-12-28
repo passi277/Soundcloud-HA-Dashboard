@@ -220,7 +220,7 @@ async def test_comment_marks_accept_both_formats(session):
         comment(1, 5), comment(2, None, timestamp="7000"), comment(3, None)
     )
     listing = await make_client(session).async_get_comment_marks(ONE)
-    assert [m.position_ms for m in listing.items] == [5000, 7000]
+    assert [m.position_ms for m in listing.items] == [5000, 7000, None]
     assert "text" not in repr(listing)
 
 
@@ -303,14 +303,15 @@ async def test_restart_stays_silent_and_keeps_budget(
     key = f"{DOMAIN}.{entry.entry_id}.supporters"
     likes(session, 1, account(1, 9000))
     await setup(hass, entry)
-    assert len(hass_storage[key]["data"]["likes_requests"]) == 2
+    assert len(hass_storage[key]["data"]["likes_requests"]) == 3
     assert "Invented" not in json.dumps(hass_storage[key])
-    assert "users" not in json.dumps(hass_storage[key])
+    # The alarm keeps hashes only.
+    assert "users" not in json.dumps(hass_storage[key]["data"]["accounts"])
 
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert state(hass, "new_supporters").state == "0"
-    assert len(hass_storage[key]["data"]["likes_requests"]) == 4
+    assert len(hass_storage[key]["data"]["likes_requests"]) == 6
 
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)

@@ -84,6 +84,15 @@ class RadarClient:
         """Fetch a profile."""
         return Profile.from_api(await self._async_get(BASE_URL / "users" / user_urn))
 
+    async def async_get_account(self, user_urn: str) -> Account | None:
+        """Fetch an account, or None when it no longer exists."""
+        try:
+            return Account.from_api(
+                await self._async_get(BASE_URL / "users" / user_urn)
+            )
+        except NotFoundError:
+            return None
+
     async def async_track_exists(self, track_urn: str) -> bool:
         """Return whether a track is still public."""
         try:
@@ -190,12 +199,9 @@ class RadarClient:
         marks: list[CommentMark] = []
         for item in items:
             try:
-                mark = CommentMark.from_api(item)
+                marks.append(CommentMark.from_api(item))
             except ApiError:
                 complete = False
-                continue
-            if mark:
-                marks.append(mark)
         return Listing(tuple(marks), complete)
 
     async def async_search_tracks(

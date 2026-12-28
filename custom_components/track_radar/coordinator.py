@@ -33,6 +33,7 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
+from .counter_log import CounterLog
 from .selection import is_selected
 from .tag_history import TagHistory
 
@@ -66,8 +67,14 @@ class CountersData:
 
     profile: Profile
     tracks: dict[str, Track]
-    excluded: int
+    # Uploads that do not count as tracks, mostly DJ sets.
+    sets: dict[str, Track]
     complete: bool
+
+    @property
+    def excluded(self) -> int:
+        """Return how many uploads do not count as tracks."""
+        return len(self.sets)
 
     @property
     def total_plays(self) -> int | None:
@@ -90,6 +97,8 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         client: RadarClient,
         history_store: Store[dict[str, Any]],
         history: dict[str, Any] | None,
+        sets_store: Store[dict[str, Any]],
+        sets: dict[str, Any] | None,
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -107,6 +116,8 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self._misses: dict[str, int] = {}
         self._history_store = history_store
         self.history = TagHistory(history)
+        self._sets_store = sets_store
+        self.sets_log = CounterLog(sets)
         self.updated_at: datetime | None = None
 
     async def _async_update_data(self) -> CountersData:
@@ -139,15 +150,19 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
             for track in page.tracks
             if is_selected(track, words, minutes)
         }
-        excluded = {track.urn for track in page.tracks} - tracks.keys()
-        await self._async_sync_devices(profile, tracks, excluded, page.complete)
+        sets = {t.urn: t for t in page.tracks if t.urn not in tracks}
+        await self._async_sync_devices(profile, tracks, set(sets), page.complete)
+        changed = self.history.record(tracks.values(), dt_util.utcnow())
+        self.sets_log.record(
+            sets.values(), dt_util.now().date(), complete=page.complete
+        )
         # Write nothing once the entry was removed.
-        if self.history.record(
-            tracks.values(), dt_util.utcnow()
-        ) and self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
-            await self._history_store.async_save(self.history.as_dict())
+        if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
+            if changed:
+                await self._history_store.async_save(self.history.as_dict())
+            await self._sets_store.async_save(self.sets_log.as_dict())
         self.updated_at = dt_util.utcnow()
-        return CountersData(profile, tracks, len(excluded), page.complete)
+        return CountersData(profile, tracks, sets, page.complete)
 
     async def _async_sync_devices(
         self,

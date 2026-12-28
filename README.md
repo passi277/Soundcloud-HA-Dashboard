@@ -26,13 +26,21 @@ HACS unterstützt laut eigener Doku nur öffentliche Repositories.
 ## Auswertungsseite
 
 Nach der Einrichtung steht „Track Radar“ in der Seitenleiste von Home Assistant
-(`/track-radar`): Überblick, Tracks, Tags, Szene und Reichweite mit allen Daten statt nur
+(`/track-radar`): Überblick, Tracks, Sets, Tags, Szene und Reichweite mit allen Daten statt nur
 den ersten 25 Zeilen der Sensoren.
 
 - Nur Administratoren sehen den Eintrag und die Daten. Die Dateien der Seite enthalten
   selbst keine Daten.
 - Der Verlauf kommt aus der Langzeitstatistik der Zähler. Deaktivierte Zähler haben keinen
   Verlauf.
+- **Sets** sind alle Uploads, die wegen Länge oder Titel nicht als Track zählen. Sie
+  haben keine Entitäten und fließen nicht in Sensoren, Ereignisse oder Tag-Auswertung ein.
+  Ihren Verlauf (ein Wert pro Tag) speichert die Integration selbst.
+- **Entfernt** (unter Reichweite und bei jedem Track und Set) zeigt zurückgenommene Likes
+  und Reposts, gelöschte Kommentare und verlorene Follower. Verglichen wird einmal am Tag.
+  Bestätigt ist ein Eintrag erst, wenn er mindestens 12 Stunden später immer noch fehlt.
+  Lückenhafte Listen werden nicht verglichen, wer zurückkommt, verschwindet wieder. Was vor
+  der ersten Messung entfernt wurde, ist nicht erkennbar.
 - „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
   aufgeht. Namen von Unterstützern und Followern sind nur auf Wunsch dabei. Den Knopf gibt
   es nur in breiten Fenstern.

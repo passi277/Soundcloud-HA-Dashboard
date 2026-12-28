@@ -23,6 +23,10 @@ Genres.
 | Eigene Tracks: Tags, Tag-Änderungen und tägliche Plays | lokal in Home Assistant | 208 Tage, Änderungen 180 Tage |
 | Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
+| Für „Entfernt“: Kennungen der Accounts, die eigene Uploads liken, reposten oder kommentieren oder dem Profil folgen, dazu Kennung und Position der Kommentare, ohne Namen und Text | lokal in Home Assistant | solange der Eintrag bei SoundCloud besteht |
+| Entfernte Likes, Reposts, Kommentare und Follower: dieselben Kennungen mit Datum | lokal in Home Assistant | 90 Tage (einstellbar) |
+| Namen dazu, einzeln abgerufen | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
+| Eigene Sets: Kennung und tägliche Zähler | lokal in Home Assistant | 400 Tage |
 | Szene-Radar: gefundene Tracks anderer Artists mit Titel, Tags, Zählern, Kennung und Followerzahl, ohne Namen | nur im Arbeitsspeicher | während des Suchlaufs |
 | Szene-Radar: Auswertung aus Summen und Anteilen, ohne Artists und Tracks. Tags nur, wenn mindestens 8 Artists sie nutzen, bearbeitete Songs nur, wenn mindestens 3 Artists einen Edit davon haben | lokal in Home Assistant | bis zum nächsten Suchlauf |
 
@@ -47,5 +51,5 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts, die Szene-Auswertung und der Tag-Verlauf gelöscht.
+gemerkte Accounts und Kennungen, die Zähler der Sets, die Szene-Auswertung und der Tag-Verlauf gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

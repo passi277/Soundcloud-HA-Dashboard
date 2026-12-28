@@ -42,6 +42,7 @@ from .const import (
 )
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .hotspots import Hotspot, find_hotspots
+from .removals import Entry, PresenceLog
 from .supporters import (
     LIKES,
     REPOSTS,
@@ -54,6 +55,9 @@ from .supporters import (
 )
 
 COMMENTS = "comments"
+FOLLOWERS = "followers"
+# Accounts to look up per update, because their names are not stored.
+MAX_LOOKUPS = 100
 KINDS = (LIKES, REPOSTS, COMMENTS)
 
 
@@ -73,6 +77,17 @@ class SupportersData:
     known_followers: list[Account] | None
     followers_read: int
     places: dict[str, Any]
+    # The same for the sets, which only the page shows.
+    set_supporters: list[Supporter]
+    set_hotspots: dict[str, list[Hotspot]]
+
+
+@dataclass(frozen=True, slots=True)
+class Person:
+    """Who removed something. Kept in memory only."""
+
+    account: Account | None
+    gone: bool
 
 
 class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
@@ -102,6 +117,8 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._counters = counters
         self._store = store
         self._seen = SeenAccounts(stored.get("accounts"))
+        self.presence = PresenceLog(stored.get("presence"))
+        self.people: dict[str, Person] = {}
         self._accounts: dict[tuple[str, str], Listing[Account]] = {}
         self._comments: dict[str, Listing[CommentMark]] = {}
         self._followers: Listing[Account] | None = None
@@ -114,13 +131,17 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._retention: int = options.get(CONF_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
 
     async def _async_update_data(self) -> SupportersData:
-        tracks = self._counters.data.tracks
+        # The tracks come first in case the budget for likes runs out.
+        uploads = {**self._counters.data.tracks, **self._counters.data.sets}
+        before = self._known_accounts()
         # Forget accounts of tracks that are gone.
-        self._accounts = {k: v for k, v in self._accounts.items() if k[0] in tracks}
-        self._comments = {k: v for k, v in self._comments.items() if k in tracks}
+        self._accounts = {k: v for k, v in self._accounts.items() if k[0] in uploads}
+        self._comments = {k: v for k, v in self._comments.items() if k in uploads}
+        self.presence.forget(uploads, dt_util.utcnow(), self._retention)
         try:
-            read, failed = await self._async_read_lists(list(tracks.values()))
+            read, failed = await self._async_read_lists(list(uploads.values()))
             await self._async_read_followers()
+            await self._async_look_up_people(before)
             return self._evaluate(read, failed)
         except AuthError as err:
             raise ConfigEntryAuthFailed(
@@ -136,6 +157,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         return {
             "accounts": self._seen.as_dict(),
             "likes_requests": self._client.likes_budget.used,
+            "presence": self.presence.as_dict(),
         }
 
     async def _async_read_lists(
@@ -186,33 +208,135 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             raise
         except ApiError as err:
             LOGGER.debug("List of followers failed: %s", err)
+        else:
+            self._note_accounts(
+                FOLLOWERS, None, self._followers, self._counters.data.profile.followers
+            )
+
+    def _note_accounts(
+        self,
+        kind: str,
+        track_urn: str | None,
+        listing: Listing[Account],
+        count: int | None,
+    ) -> None:
+        self._note(
+            kind,
+            track_urn,
+            [Entry(account.urn, account.urn) for account in listing.items],
+            listing.complete,
+            count,
+        )
+
+    def _note(
+        self,
+        kind: str,
+        track_urn: str | None,
+        entries: list[Entry],
+        complete: bool,
+        count: int | None,
+    ) -> None:
+        """Look for removed entries, but only in lists that can be trusted."""
+        # An empty list that contradicts the counter is a gap, not a removal.
+        if complete and (entries or count == 0):
+            own_urn = self._counters.data.profile.urn
+            self.presence.update(
+                kind,
+                track_urn,
+                [entry for entry in entries if entry.user_urn != own_urn],
+                dt_util.utcnow(),
+            )
+
+    def _known_accounts(self) -> dict[str, Account]:
+        lists = [*self._accounts.values()]
+        if self._followers:
+            lists.append(self._followers)
+        return {account.urn: account for listing in lists for account in listing.items}
+
+    async def _async_look_up_people(self, before: dict[str, Account]) -> None:
+        """Find out who removed something and whether the account still exists."""
+        present = self._known_accounts()
+        people: dict[str, Person] = {}
+        lookups = 0
+        for removal in self.presence.removals():
+            urn = removal.user_urn
+            if urn in people:
+                continue
+            if urn in present:
+                people[urn] = Person(present[urn], False)
+                continue
+            old = self.people.get(urn) or Person(before.get(urn), False)
+            people[urn] = old
+            if lookups >= MAX_LOOKUPS:
+                continue
+            lookups += 1
+            try:
+                account = await self._client.async_get_account(urn)
+            except AuthError:
+                raise
+            except RateLimitedError:
+                lookups = MAX_LOOKUPS
+            except ApiError as err:
+                LOGGER.debug("Account could not be read: %s", err)
+            else:
+                people[urn] = Person(account or old.account, account is None)
+        self.people = people
 
     async def _async_read_list(self, track: Track, kind: str) -> None:
         """Read one list. A counter of 0 needs no request."""
         if kind == COMMENTS:
-            self._comments[track.urn] = (
+            marks = self._comments[track.urn] = (
                 Listing((), True)
                 if track.comments == 0
                 else await self._client.async_get_comment_marks(track.urn)
             )
+            self._note(
+                kind,
+                track.urn,
+                [
+                    Entry(mark.urn, mark.user_urn, mark.position_ms)
+                    for mark in marks.items
+                    if mark.urn
+                ],
+                marks.complete and all(mark.urn for mark in marks.items),
+                track.comments,
+            )
             return
-        if (track.likes if kind == LIKES else track.reposts) == 0:
+        count = track.likes if kind == LIKES else track.reposts
+        if count == 0:
             listing: Listing[Account] = Listing((), True)
         elif kind == LIKES:
             listing = await self._client.async_get_likers(track.urn)
         else:
             listing = await self._client.async_get_reposters(track.urn)
         self._accounts[track.urn, kind] = listing
+        self._note_accounts(kind, track.urn, listing, count)
 
     def _evaluate(
         self, read: set[tuple[str, str]], failed: set[tuple[str, str]]
     ) -> SupportersData:
         own_urn = self._counters.data.profile.urn
+        # The sensors and events only know the tracks.
+        tracks = self._counters.data.tracks
+        read = {key for key in read if key[0] in tracks}
+        failed = {key for key in failed if key[0] in tracks}
+        accounts = {k: v for k, v in self._accounts.items() if k[0] in tracks}
+        comments = {k: v for k, v in self._comments.items() if k in tracks}
         supporters = merge(
-            {key: listing.items for key, listing in self._accounts.items()},
+            {key: listing.items for key, listing in accounts.items()},
             own_urn,
             self._excluded,
         )
+        set_supporters = merge(
+            {k: v.items for k, v in self._accounts.items() if k[0] not in tracks},
+            own_urn,
+            self._excluded,
+        )
+        hotspots = {
+            urn: spots
+            for urn, listing in self._comments.items()
+            if (spots := find_hotspots(listing.items, ignore_urn=own_urn))
+        }
         known = well_known(supporters.values(), self.threshold)
         today = dt_util.utcnow().date()
         options = self.config_entry.options
@@ -231,7 +355,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         )
         gaps = sum(
             not listing.complete
-            for lists in (self._accounts, self._comments)
+            for lists in (accounts, comments)
             for listing in lists.values()
         )
         return SupportersData(
@@ -244,11 +368,9 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 if s.new_since and (today - s.new_since).days < NEW_DAYS
             ],
             new=new,
-            hotspots={
-                urn: spots
-                for urn, listing in self._comments.items()
-                if (spots := find_hotspots(listing.items, ignore_urn=own_urn))
-            },
+            hotspots={k: v for k, v in hotspots.items() if k in tracks},
+            set_supporters=well_known(set_supporters.values(), self.threshold),
+            set_hotspots={k: v for k, v in hotspots.items() if k not in tracks},
             incomplete=gaps + len(failed),
             known_followers=None
             if self._followers is None
@@ -267,7 +389,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 self._followers.items if self._followers else (),
                 (
                     account
-                    for listing in self._accounts.values()
+                    for listing in accounts.values()
                     for account in listing.items
                     if account.urn != own_urn
                 ),

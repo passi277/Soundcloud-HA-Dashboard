@@ -187,18 +187,22 @@ class CommentMark:
     """Who commented at which position. The text is dropped on purpose."""
 
     user_urn: str
-    position_ms: int
+    # None for a comment on the whole track.
+    position_ms: int | None
+    urn: str | None = None
 
     @classmethod
-    def from_api(cls, data: dict[str, Any]) -> CommentMark | None:
-        """Build a mark, or return None for a comment without a position."""
+    def from_api(cls, data: dict[str, Any]) -> CommentMark:
+        """Build a mark from a comment object."""
         position = data.get("timestamp")
         # The specification says string, its example shows a number.
         if isinstance(position, str) and position.isdecimal():
             position = int(position)
-        if (position := _count(position)) is None:
-            return None
-        return cls(user_urn=_required(data, "user_urn"), position_ms=position)
+        return cls(
+            user_urn=_required(data, "user_urn"),
+            position_ms=_count(position),
+            urn=_text(data.get("urn")),
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -37,7 +37,7 @@ def find_hotspots(
     left = sorted(
         (mark.position_ms, mark.user_urn)
         for mark in marks
-        if mark.position_ms > 0 and mark.user_urn != ignore_urn
+        if mark.position_ms and mark.user_urn != ignore_urn
     )
     hotspots: list[Hotspot] = []
     while len(hotspots) < MAX_HOTSPOTS:
