@@ -60,8 +60,8 @@ async def test_sensors(hass, session, entry):
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entries) == 3 + 5 + 5 + 2 * 6
-    assert sum(e.disabled_by is None for e in entries) == 3 + 5 + 5 + 2 * 2
+    assert len(entries) == 5 + 7 + 7 + 2 * 6
+    assert sum(e.disabled_by is None for e in entries) == 5 + 7 + 7 + 2 * 2
     assert device(hass, entry, 3) is None
     assert device(hass, entry, 1).via_device_id
 

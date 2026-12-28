@@ -23,6 +23,7 @@ from .api import (
     RateLimitedError,
     Track,
 )
+from .audience import places
 from .const import (
     CONF_EXCLUDED_ACCOUNTS,
     CONF_EXCLUDED_WORDS,
@@ -46,6 +47,7 @@ from .supporters import (
     REPOSTS,
     SeenAccounts,
     Supporter,
+    is_excluded,
     merge,
     superfans,
     well_known,
@@ -67,6 +69,10 @@ class SupportersData:
     hotspots: dict[str, list[Hotspot]]
     # Lists that are missing or have gaps.
     incomplete: int
+    # Unknown until the list of followers was read once.
+    known_followers: list[Account] | None
+    followers_read: int
+    places: dict[str, Any]
 
 
 class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
@@ -98,6 +104,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._seen = SeenAccounts(stored.get("accounts"))
         self._accounts: dict[tuple[str, str], Listing[Account]] = {}
         self._comments: dict[str, Listing[CommentMark]] = {}
+        self._followers: Listing[Account] | None = None
         options = entry.options
         self.threshold: int = options.get(CONF_KNOWN_FOLLOWERS, DEFAULT_KNOWN_FOLLOWERS)
         self._superfan_tracks: int = options.get(
@@ -113,6 +120,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._comments = {k: v for k, v in self._comments.items() if k in tracks}
         try:
             read, failed = await self._async_read_lists(list(tracks.values()))
+            await self._async_read_followers()
             return self._evaluate(read, failed)
         except AuthError as err:
             raise ConfigEntryAuthFailed(
@@ -167,6 +175,17 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                     retry_after=getattr(error, "retry_after", None),
                 ) from error
         return read, failed
+
+    async def _async_read_followers(self) -> None:
+        """Read the followers, or keep the last list when that fails."""
+        try:
+            self._followers = await self._client.async_get_followers(
+                self._counters.data.profile.urn
+            )
+        except AuthError:
+            raise
+        except ApiError as err:
+            LOGGER.debug("List of followers failed: %s", err)
 
     async def _async_read_list(self, track: Track, kind: str) -> None:
         """Read one list. A counter of 0 needs no request."""
@@ -231,7 +250,44 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 if (spots := find_hotspots(listing.items, ignore_urn=own_urn))
             },
             incomplete=gaps + len(failed),
+            known_followers=None
+            if self._followers is None
+            else sorted(
+                (
+                    a
+                    for a in self._followers.items
+                    if (a.followers or 0) >= self.threshold
+                    and a.urn != own_urn
+                    and not is_excluded(a, self._excluded)
+                ),
+                key=lambda a: (-(a.followers or 0), a.username.casefold()),
+            ),
+            followers_read=len(self._followers.items) if self._followers else 0,
+            places=places(
+                self._followers.items if self._followers else (),
+                (
+                    account
+                    for listing in self._accounts.values()
+                    for account in listing.items
+                    if account.urn != own_urn
+                ),
+            ),
         )
+
+    def follower_rows(self) -> list[dict[str, Any]]:
+        """Describe the well-known followers. Never store or log the result."""
+        data = self.data
+        return [
+            {
+                "name": account.username,
+                "url": account.permalink_url,
+                "followers": account.followers,
+                "tracks": len(data.all[account.urn].tracks)
+                if account.urn in data.all
+                else 0,
+            }
+            for account in (data.known_followers if data else None) or ()
+        ]
 
     def titles(self, urns: set[str]) -> list[str]:
         """Return the titles of the user's own tracks."""

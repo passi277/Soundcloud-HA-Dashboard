@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 3.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Phase 4.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -17,10 +17,14 @@ Genres.
 | Eigenes Profil: Name, Kennung, Adresse, Followerzahl | lokal in Home Assistant | Geräteeintrag bis zum Entfernen, Verlauf nach Einstellung von Home Assistant |
 | Eigene Tracks: Titel, Kennung, Adresse, Zähler | lokal in Home Assistant | wie oben |
 | Accounts, die eigene Tracks liken oder reposten: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
-| Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | wie oben |
+| Accounts, die dem eigenen Profil folgen: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | wie oben |
+| Stadt und Land aus den Profilen von Followern und Unterstützern, angezeigt nur als Summe ab 3 Personen | nur im Arbeitsspeicher | wie oben |
+| Gefundene Playlists: Titel, Kennung, Adresse, Zähler, Kennung des Accounts, dazu kurz deren Tracks | nur im Arbeitsspeicher | bis zum nächsten Suchlauf oder Neustart |
+| Eigene Tracks: Tags, Tag-Änderungen und tägliche Plays | lokal in Home Assistant | 208 Tage, Änderungen 180 Tage |
+| Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
 | Szene-Radar: gefundene Tracks anderer Artists mit Titel, Tags, Zählern, Kennung und Followerzahl, ohne Namen | nur im Arbeitsspeicher | während des Suchlaufs |
-| Szene-Radar: Auswertung aus Summen und Anteilen, ohne Artists und Tracks. Tags nur, wenn mindestens 8 Artists sie nutzen | lokal in Home Assistant | bis zum nächsten Suchlauf |
+| Szene-Radar: Auswertung aus Summen und Anteilen, ohne Artists und Tracks. Tags nur, wenn mindestens 8 Artists sie nutzen, bearbeitete Songs nur, wenn mindestens 3 Artists einen Edit davon haben | lokal in Home Assistant | bis zum nächsten Suchlauf |
 
 Schlägt ein Abruf fehl, bleibt die letzte Liste im Arbeitsspeicher, bis er wieder
 gelingt. Der Schlüssel für die Prüfwerte liegt in derselben Datei. Die Werte sind also
@@ -37,5 +41,5 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts und die Szene-Auswertung gelöscht.
+gemerkte Accounts, die Szene-Auswertung und der Tag-Verlauf gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

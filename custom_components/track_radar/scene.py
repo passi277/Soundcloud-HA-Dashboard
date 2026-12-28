@@ -9,16 +9,20 @@ All results are correlations and say nothing about causes.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, tzinfo
+from itertools import combinations
 import math
 import re
-from statistics import median
+from statistics import mean, median, stdev
 from typing import Any
 
 from .api import FoundTrack, Track
 from .selection import is_selected
+
+# Raise this when the report changes, so that old ones are not used any more.
+REPORT_VERSION = 2
 
 MIN_AGE_DAYS = 14
 MIN_TRACKS = 15
@@ -38,7 +42,26 @@ TOO_FEW = "too_little_data"
 NICHE_SHARE = 0.05
 DIFFERENT = "different"
 
+# Trends compare the latest uploads with the ones before.
+RECENT_DAYS = 60
+MIN_TREND_ARTISTS = 30
+# Songs are only named when several artists made an edit of them.
+MIN_TEMPLATE_ARTISTS = 3
+MAX_TEMPLATES = 10
+# About 1 in 400 unchanged tags still passes as a trend.
+TREND_Z = 3.0
+RISING = "rising"
+FALLING = "falling"
+# Thousands of pairs are checked, so a pair needs much stronger evidence.
+COMBO_TAIL = 0.0005
+MAX_COMBOS = 15
+# A pair that covers nearly all tracks of one tag adds nothing to that tag.
+MAX_OVERLAP = 0.9
+
 _FREE = re.compile(r"\bfree\s*-?\s*(dl|download)\b", re.IGNORECASE)
+_EDIT = re.compile(r"\b(edit|remix|bootleg|rework|flip|mashup)\b", re.IGNORECASE)
+_BRACKETS = re.compile(r"[\[(][^\])]*[\])]")
+_FEATURING = re.compile(r"\b(feat|ft|featuring)\b\.?.*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +84,7 @@ class SceneSettings:
             self.days,
             sorted(self.excluded_words),
             self.max_minutes,
+            REPORT_VERSION,
         ]
 
 
@@ -76,6 +100,11 @@ class _Sample:
     free: bool
     weekday: int
     has_bpm: bool
+    bpm: float | None
+    created: datetime
+    age: float
+    edit: bool
+    template: str | None
     score: float = 0.0
 
 
@@ -96,6 +125,22 @@ def track_tags(track: Track) -> dict[str, str]:
     return tags
 
 
+def edit_template(title: str) -> str | None:
+    """Return the song behind an edit, as far as the title tells.
+
+    Only the common form ``Artist - Song (Somebody Edit)`` is understood.
+    """
+    if not _EDIT.search(title):
+        return None
+    parts = re.split(r"\s+[-–—]\s+", _BRACKETS.sub(" ", title))
+    if len(parts) != 2:
+        return None
+    names = [" ".join(_FEATURING.sub("", part).split()) for part in parts]
+    if not all(names) or _EDIT.search(" ".join(names)):
+        return None
+    return " - ".join(names)
+
+
 def parse_time(value: str | None) -> datetime | None:
     """Parse the time format of the API."""
     for pattern in ("%Y/%m/%d %H:%M:%S %z", "%Y-%m-%dT%H:%M:%S%z"):
@@ -109,15 +154,19 @@ def parse_time(value: str | None) -> datetime | None:
 # --- statistics -------------------------------------------------------------
 
 
-def median_interval(values: Iterable[float]) -> tuple[float, float] | None:
-    """Return the 95 % confidence interval of the median, or None if impossible.
+def median_interval(
+    values: Iterable[float], tail_limit: float = 0.025
+) -> tuple[float, float] | None:
+    """Return a confidence interval of the median, or None if impossible.
+
+    The default leaves out 2.5 % on each side, which makes it a 95 % interval.
 
     Uses order statistics, so it needs no assumption about the distribution.
     """
     ordered = sorted(values)
     n = len(ordered)
     rank, tail = 0, 0.0
-    while (tail := tail + math.comb(n, rank) / 2**n) <= 0.025:
+    while (tail := tail + math.comb(n, rank) / 2**n) <= tail_limit:
         rank += 1
     return (ordered[rank - 1], ordered[n - rank]) if rank else None
 
@@ -166,7 +215,9 @@ def _artist_medians(samples: Iterable[_Sample]) -> dict[str, float]:
     return {artist: median(values) for artist, values in scores.items()}
 
 
-def _performance(samples: Sequence[_Sample], center: float) -> dict[str, Any]:
+def _performance(
+    samples: Sequence[_Sample], center: float, tail_limit: float = 0.025
+) -> dict[str, Any]:
     """Compare a group of tracks with the typical track of the scene."""
     medians = _artist_medians(samples).values()
     result: dict[str, Any] = {
@@ -177,7 +228,7 @@ def _performance(samples: Sequence[_Sample], center: float) -> dict[str, Any]:
         "high": None,
         "status": TOO_FEW,
     }
-    interval = median_interval(medians)
+    interval = median_interval(medians, tail_limit)
     if len(samples) < MIN_TRACKS or len(medians) < MIN_ARTISTS or interval is None:
         return result
     low, high = (math.exp(value - center) for value in interval)
@@ -200,6 +251,22 @@ def _in_range(bpm: float, settings: SceneSettings) -> bool:
     )
 
 
+def _terms(settings: SceneSettings) -> list[str]:
+    return [re.sub(r"[\s-]", "", tag_key(term)) for term in settings.terms]
+
+
+def _has_term(tags: Iterable[str], terms: list[str]) -> bool:
+    plain = [re.sub(r"[\s-]", "", key) for key in tags]
+    return any(term in key for term in terms for key in plain)
+
+
+def belongs_to_scene(track: Track, settings: SceneSettings) -> bool:
+    """Return whether a track has a tag and the tempo of the scene."""
+    return _has_term(track_tags(track), _terms(settings)) and (
+        track.bpm is None or _in_range(track.bpm, settings)
+    )
+
+
 def _collect(
     found: Iterable[FoundTrack],
     settings: SceneSettings,
@@ -208,7 +275,7 @@ def _collect(
     tz: tzinfo,
 ) -> tuple[list[_Sample], dict[str, int]]:
     """Pick the usable tracks and count why the others are not used."""
-    terms = [re.sub(r"[\s-]", "", tag_key(term)) for term in settings.terms]
+    terms = _terms(settings)
     unique = {item.track.urn: item for item in found}
     counts: Counter[str] = Counter()
     raw: list[tuple[_Sample, list[float], float]] = []
@@ -216,13 +283,12 @@ def _collect(
         track = item.track
         created = parse_time(track.created_at)
         tags = track_tags(track)
-        plain = [re.sub(r"[\s-]", "", key) for key in tags]
         age = (now - created) / timedelta(days=1) if created else None
         if item.artist_urn == own_urn:
             counts["own"] += 1
-        elif not any(term in key for term in terms for key in plain):
+        elif not _has_term(tags, terms):
             counts["other_genre"] += 1
-        elif age is None or age > settings.days + 1:
+        elif created is None or age is None or age > settings.days + 1:
             counts["outside_period"] += 1
         elif age < MIN_AGE_DAYS:
             counts["too_new"] += 1
@@ -241,8 +307,13 @@ def _collect(
                 tag_count=len(track.tags),
                 minutes=track.duration_ms / 60_000 if track.duration_ms else None,
                 free=bool(_FREE.search(track.title)),
-                weekday=created.astimezone(tz).weekday() if created else 0,
+                weekday=created.astimezone(tz).weekday(),
                 has_bpm=track.bpm is not None,
+                bpm=_full_tempo(track.bpm, settings),
+                created=created.astimezone(tz),
+                age=age,
+                edit=bool(_EDIT.search(track.title)),
+                template=edit_template(track.title),
             )
             size = math.log(item.artist_followers + 1)
             raw.append((sample, [1.0, size, math.log(age)], math.log(track.plays + 1)))
@@ -275,6 +346,13 @@ def _collect(
         for sample, row, value in raw
     ]
     return samples, summary
+
+
+def _full_tempo(bpm: float | None, settings: SceneSettings) -> float | None:
+    """Return the tempo, doubled when only the double fits the scene."""
+    if bpm is None or settings.bpm_min <= round(bpm) <= settings.bpm_max:
+        return bpm
+    return bpm * 2
 
 
 # --- report -----------------------------------------------------------------
@@ -448,6 +526,138 @@ def _peers(samples: Sequence[_Sample], center: float) -> dict[str, Any]:
     }
 
 
+def _artists(samples: Iterable[_Sample]) -> set[str]:
+    return {sample.artist for sample in samples}
+
+
+def _by_artist(samples: Iterable[_Sample]) -> dict[str, list[_Sample]]:
+    groups: dict[str, list[_Sample]] = defaultdict(list)
+    for sample in samples:
+        groups[sample.artist].append(sample)
+    return groups
+
+
+def _usage(
+    groups: dict[str, list[_Sample]], test: Callable[[_Sample], bool]
+) -> tuple[float, float]:
+    """Return the share of matching tracks per artist, averaged, and its error.
+
+    Counting artists with at least one match would grow with the length of the
+    period, because then there are more tracks per artist.
+    """
+    shares = [sum(map(test, group)) / len(group) for group in groups.values()]
+    return mean(shares), stdev(shares) / math.sqrt(len(shares))
+
+
+def _month(samples: list[_Sample]) -> dict[str, Any]:
+    total = len(_artists(samples))
+    tempos: dict[str, list[float]] = defaultdict(list)
+    for sample in samples:
+        if sample.bpm is not None:
+            tempos[sample.artist].append(sample.bpm)
+    return {
+        "month": samples[0].created.strftime("%Y-%m"),
+        "tracks": len(samples),
+        "artists": total,
+        "bpm": _values([median(values) for values in tempos.values()]),
+        "edits": round(_usage(_by_artist(samples), lambda s: s.edit)[0] * 100),
+    }
+
+
+def _trends(samples: Sequence[_Sample]) -> dict[str, Any] | None:
+    """Describe what changes over time. Every artist has the same weight."""
+    recent = [s for s in samples if s.age <= RECENT_DAYS]
+    earlier = [s for s in samples if s.age > RECENT_DAYS]
+    months: dict[str, list[_Sample]] = defaultdict(list)
+    for sample in samples:
+        months[sample.created.strftime("%Y-%m")].append(sample)
+    # The first and last month are cut off, small ones say little.
+    result: dict[str, Any] = {
+        "recent_days": RECENT_DAYS,
+        "months": [
+            _month(months[key])
+            for key in sorted(months)
+            if len(_artists(months[key])) >= MIN_TREND_ARTISTS
+        ],
+        "tags": [],
+        "templates": _templates(samples),
+    }
+    parts = [_by_artist(part) for part in (recent, earlier)]
+    if min(len(part) for part in parts) < MIN_TREND_ARTISTS:
+        return result
+
+    names: dict[str, Counter[str]] = defaultdict(Counter)
+    users: dict[str, set[str]] = defaultdict(set)
+    for sample in samples:
+        for key, spelling in sample.tags.items():
+            names[key][spelling] += 1
+            users[key].add(sample.artist)
+    for key, artists in users.items():
+        if len(artists) < MIN_ARTISTS:
+            continue
+        (now, now_error), (before, before_error) = (
+            _usage(part, lambda s, key=key: key in s.tags) for part in parts
+        )
+        error = math.hypot(now_error, before_error)
+        if abs(now - before) <= TREND_Z * error:
+            continue
+        result["tags"].append(
+            {
+                "tag": names[key].most_common(1)[0][0],
+                "status": RISING if now > before else FALLING,
+                "recent": round(now * 100, 1),
+                "earlier": round(before * 100, 1),
+                "artists": len(artists),
+            }
+        )
+    result["tags"].sort(key=lambda row: -abs(row["recent"] - row["earlier"]))
+    return result
+
+
+def _templates(samples: Iterable[_Sample]) -> list[dict[str, Any]]:
+    """Return songs that several artists made an edit of."""
+    users: dict[str, set[str]] = defaultdict(set)
+    names: dict[str, Counter[str]] = defaultdict(Counter)
+    for sample in samples:
+        if sample.template:
+            key = sample.template.casefold()
+            users[key].add(sample.artist)
+            names[key][sample.template] += 1
+    rows = [
+        {"song": names[key].most_common(1)[0][0], "artists": len(artists)}
+        for key, artists in users.items()
+        if len(artists) >= MIN_TEMPLATE_ARTISTS
+    ]
+    return sorted(rows, key=lambda row: -row["artists"])[:MAX_TEMPLATES]
+
+
+def _combos(
+    samples: Sequence[_Sample], center: float, tags: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return pairs of tags that run better than each of the two alone."""
+    single = {row["key"]: row for row in tags}
+    pairs: dict[tuple[str, str], list[_Sample]] = defaultdict(list)
+    for sample in samples:
+        for pair in combinations(sorted(sample.tags.keys() & single.keys()), 2):
+            pairs[pair].append(sample)
+    rows = []
+    for pair, group in pairs.items():
+        first, second = (single[key] for key in pair)
+        if len(group) < MIN_TRACKS or len(group) > MAX_OVERLAP * min(
+            first["tracks"], second["tracks"]
+        ):
+            continue
+        result = _performance(group, center, COMBO_TAIL)
+        if result["status"] != ABOVE or result["ratio"] <= max(
+            first["ratio"], second["ratio"]
+        ):
+            continue
+        rows.append(
+            {"keys": list(pair), "tags": [first["tag"], second["tag"]]} | result
+        )
+    return sorted(rows, key=lambda row: -row["low"])[:MAX_COMBOS]
+
+
 def evaluate(
     found: Iterable[FoundTrack],
     settings: SceneSettings,
@@ -464,6 +674,8 @@ def evaluate(
         "bpm_missing": None,
         "tags": [],
         "peers": None,
+        "trends": None,
+        "combos": [],
     }
     if len(samples) < MIN_SAMPLE:
         return report
@@ -471,6 +683,8 @@ def evaluate(
     report["bpm_missing"] = _performance([s for s in samples if not s.has_bpm], center)
     report["tags"] = _tag_rows(samples, center)
     report["peers"] = _peers(samples, center)
+    report["trends"] = _trends(samples)
+    report["combos"] = _combos(samples, center, report["tags"])
     return report
 
 

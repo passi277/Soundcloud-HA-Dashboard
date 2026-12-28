@@ -15,14 +15,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .api import Track
 from .const import DOMAIN
 from .coordinator import CountersCoordinator, CountersData, TrackRadarConfigEntry
+from .playlist_coordinator import PlaylistsCoordinator
 from .scene import ABOVE, BELOW, niches
 from .scene_coordinator import SceneCoordinator
 from .supporter_coordinator import SupportersCoordinator, SupportersData
-from .tag_advice import advise, tag_table
+from .tag_advice import advise, combo_table, tag_table
 
 # Rows in an attribute. The action returns more.
 MAX_ROWS = 25
@@ -49,8 +51,9 @@ class TrackSensorDescription(SensorEntityDescription):
 class SupporterSensorDescription(SensorEntityDescription):
     """Describes a sensor about supporters, with a table as attribute."""
 
-    value_fn: Callable[[SupportersData], int]
+    value_fn: Callable[[SupportersData], int | None]
     rows_fn: Callable[[SupportersCoordinator, SupportersData], list[dict[str, Any]]]
+    extra_fn: Callable[[SupportersData], dict[str, Any]] = lambda data: {}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -115,6 +118,27 @@ SUPPORTER_SENSORS = (
         value_fn=lambda data: sum(len(spots) for spots in data.hotspots.values()),
         rows_fn=lambda c, data: c.hotspot_rows()[:MAX_ROWS],
     ),
+    SupporterSensorDescription(
+        key="known_followers",
+        translation_key="known_followers",
+        value_fn=lambda data: (
+            None if data.known_followers is None else len(data.known_followers)
+        ),
+        rows_fn=lambda c, data: c.follower_rows()[:MAX_ROWS],
+        extra_fn=lambda data: {"read": data.followers_read},
+    ),
+    SupporterSensorDescription(
+        key="places",
+        translation_key="places",
+        value_fn=lambda data: len(data.places["cities"]),
+        rows_fn=lambda c, data: data.places["cities"][:MAX_ROWS],
+        extra_fn=lambda data: {
+            "countries": data.places["countries"][:MAX_ROWS],
+            "sample": {
+                key: data.places[key] for key in ("people", "with_city", "with_country")
+            },
+        },
+    ),
 )
 
 
@@ -124,6 +148,18 @@ def _mistakes(report: dict[str, Any] | None, tracks: list[Track]) -> list[dict]:
         for row in advise(report, tracks)
         for mistake in row["mistakes"]
     ]
+
+
+def _trends(report: dict[str, Any] | None) -> dict[str, Any]:
+    trends = report["trends"] if report else None
+    if not trends:
+        return {"rows": []}
+    return {
+        "rows": trends["tags"][:MAX_ROWS],
+        "months": trends["months"],
+        "templates": trends["templates"],
+        "recent_days": trends["recent_days"],
+    }
 
 
 def _tag_check(report: dict[str, Any], tracks: list[Track]) -> list[dict]:
@@ -182,6 +218,22 @@ SCENE_SENSORS = (
         ),
         attributes_fn=lambda report, tracks: {
             "rows": advise(report, tracks)[:MAX_ROWS] if report else []
+        },
+    ),
+    SceneSensorDescription(
+        key="tag_trends",
+        translation_key="tag_trends",
+        value_fn=lambda report, tracks: (
+            len(report["trends"]["tags"]) if report and report["trends"] else None
+        ),
+        attributes_fn=lambda report, tracks: _trends(report),
+    ),
+    SceneSensorDescription(
+        key="tag_combos",
+        translation_key="tag_combos",
+        value_fn=lambda report, tracks: len(report["combos"]) if report else None,
+        attributes_fn=lambda report, tracks: {
+            "rows": combo_table(report, tracks) if report else []
         },
     ),
     # Split tags can be found without a report too.
@@ -259,6 +311,13 @@ async def async_setup_entry(
         SceneSensor(entry.runtime_data.scene, coordinator, d) for d in SCENE_SENSORS
     )
 
+    async_add_entities(
+        [
+            TagChangesSensor(coordinator),
+            PlaylistsSensor(entry.runtime_data.playlists, coordinator),
+        ]
+    )
+
     known: set[str] = set()
 
     @callback
@@ -312,7 +371,7 @@ class SupporterSensor(CoordinatorEntity[SupportersCoordinator], SensorEntity):
     """A number about supporters. The table must never reach the recorder."""
 
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"rows"})
+    _unrecorded_attributes = frozenset({"rows", "countries", "read", "sample"})
     entity_description: SupporterSensorDescription
 
     def __init__(
@@ -342,6 +401,7 @@ class SupporterSensor(CoordinatorEntity[SupportersCoordinator], SensorEntity):
         return {
             "incomplete_lists": data.incomplete,
             "rows": self.entity_description.rows_fn(self.coordinator, data),
+            **self.entity_description.extra_fn(data),
         }
 
 
@@ -350,7 +410,17 @@ class SceneSensor(CoordinatorEntity[SceneCoordinator], SensorEntity):
 
     _attr_has_entity_name = True
     _unrecorded_attributes = frozenset(
-        {"rows", "scanned_at", "coverage", "sample", "bpm_missing", "peers"}
+        {
+            "rows",
+            "scanned_at",
+            "coverage",
+            "sample",
+            "bpm_missing",
+            "peers",
+            "months",
+            "templates",
+            "recent_days",
+        }
     )
     entity_description: SceneSensorDescription
 
@@ -393,6 +463,65 @@ class SceneSensor(CoordinatorEntity[SceneCoordinator], SensorEntity):
         self._attr_extra_state_attributes = self.entity_description.attributes_fn(
             report, tracks
         )
+
+
+class TagChangesSensor(CoordinatorEntity[CountersCoordinator], SensorEntity):
+    """Changes of the tags, with the plays before and after."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "tag_changes"
+    _unrecorded_attributes = frozenset({"rows", "ready_from"})
+
+    def __init__(self, coordinator: CountersCoordinator) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator)
+        urn = coordinator.data.profile.urn
+        self._attr_unique_id = f"{urn}_tag_changes"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, urn)})
+        self._update()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update()
+        super()._handle_coordinator_update()
+
+    def _update(self) -> None:
+        tracks = list(self.coordinator.data.tracks.values())
+        history = self.coordinator.history
+        rows = history.report(tracks, dt_util.utcnow())
+        ready = history.baseline_ready(tracks)
+        self._attr_native_value = len(rows)
+        self._attr_extra_state_attributes = {
+            "rows": rows[:MAX_ROWS],
+            "ready_from": ready.isoformat() if ready else None,
+        }
+
+
+class PlaylistsSensor(CoordinatorEntity[PlaylistsCoordinator], SensorEntity):
+    """Playlists that may suit the own tracks."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "playlists"
+    _unrecorded_attributes = frozenset({"rows"})
+
+    def __init__(
+        self, coordinator: PlaylistsCoordinator, counters: CountersCoordinator
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator)
+        urn = counters.data.profile.urn
+        self._attr_unique_id = f"{urn}_playlists"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, urn)})
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number, unknown until the first search is done."""
+        return None if self.coordinator.data is None else len(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the table."""
+        return {"rows": [m.as_row() for m in (self.coordinator.data or [])[:MAX_ROWS]]}
 
 
 class TrackSensor(CoordinatorEntity[CountersCoordinator], SensorEntity):

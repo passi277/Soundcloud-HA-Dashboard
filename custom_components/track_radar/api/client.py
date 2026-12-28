@@ -17,6 +17,7 @@ from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
 from .models import (
     Account,
     CommentMark,
+    FoundPlaylist,
     FoundTrack,
     Listing,
     Profile,
@@ -29,6 +30,7 @@ PAGE_SIZE = 200
 MAX_PAGES = 50
 # Search windows with more results than this are split by the caller.
 MAX_SEARCH_PAGES = 5
+MAX_PLAYLIST_PAGES = 2
 MAX_REDIRECTS = 3
 MAX_ATTEMPTS = 4
 
@@ -130,6 +132,53 @@ class RadarClient:
         return Listing(
             listing.items, listing.complete and len(listing.items) != PAGE_SIZE
         )
+
+    async def async_get_followers(self, user_urn: str) -> Listing[Account]:
+        """Fetch the accounts that follow a profile."""
+        # As above, paging is only documented in the response.
+        listing = await self._async_get_accounts(
+            (BASE_URL / "users" / user_urn / "followers").with_query(
+                limit=str(PAGE_SIZE)
+            )
+        )
+        return Listing(
+            listing.items, listing.complete and len(listing.items) != PAGE_SIZE
+        )
+
+    async def async_search_playlists(self, term: str) -> Listing[FoundPlaylist]:
+        """Search playlists by words, without their tracks."""
+        items, complete = await self._async_get_all(
+            (BASE_URL / "playlists").with_query(
+                q=term,
+                show_tracks="false",
+                limit=str(PAGE_SIZE),
+                linked_partitioning="true",
+            ),
+            max_pages=MAX_PLAYLIST_PAGES,
+        )
+        found: list[FoundPlaylist] = []
+        for item in items:
+            try:
+                found.append(FoundPlaylist.from_api(item))
+            except ApiError:
+                continue
+        return Listing(tuple(found), complete)
+
+    async def async_get_playlist_tracks(self, playlist_urn: str) -> list[FoundTrack]:
+        """Fetch the first tracks of a playlist, enough to judge it."""
+        items, _ = await self._async_get_all(
+            (BASE_URL / "playlists" / playlist_urn / "tracks").with_query(
+                access="playable,preview,blocked", linked_partitioning="true"
+            ),
+            max_pages=1,
+        )
+        found: list[FoundTrack] = []
+        for item in items:
+            try:
+                found.append(FoundTrack.from_api(item))
+            except ApiError:
+                continue
+        return found
 
     async def async_get_comment_marks(self, track_urn: str) -> Listing[CommentMark]:
         """Fetch the positions of the comments on a track, without their text."""

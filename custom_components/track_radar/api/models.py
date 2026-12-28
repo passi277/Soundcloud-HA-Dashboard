@@ -136,6 +136,8 @@ class Account:
     username: str
     permalink_url: str | None
     followers: int | None
+    city: str | None = None
+    country: str | None = None
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> Account:
@@ -145,6 +147,38 @@ class Account:
             username=_required(data, "username"),
             permalink_url=_text(data.get("permalink_url")),
             followers=_count(data.get("followers_count")),
+            city=_text(data.get("city")),
+            country=_text(data.get("country")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FoundPlaylist:
+    """A playlist from the search, without the name of its owner."""
+
+    urn: str
+    title: str
+    permalink_url: str | None
+    owner_urn: str | None
+    kind: str | None
+    track_count: int | None
+    likes: int | None
+    last_modified: str | None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> FoundPlaylist:
+        """Build a playlist from a playlist object."""
+        owner = data.get("user")
+        return cls(
+            urn=_required(data, "urn"),
+            title=_required(data, "title"),
+            permalink_url=_text(data.get("permalink_url")),
+            owner_urn=_text(data.get("user_urn"))
+            or (_text(owner.get("urn")) if isinstance(owner, dict) else None),
+            kind=_text(data.get("playlist_type")),
+            track_count=_count(data.get("track_count")),
+            likes=_count(data.get("likes_count")),
+            last_modified=_text(data.get("last_modified")),
         )
 
 

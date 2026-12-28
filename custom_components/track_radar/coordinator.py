@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     ApiError,
@@ -32,8 +34,10 @@ from .const import (
     LOGGER,
 )
 from .selection import is_selected
+from .tag_history import TagHistory
 
 if TYPE_CHECKING:
+    from .playlist_coordinator import PlaylistsCoordinator
     from .scene_coordinator import SceneCoordinator
     from .supporter_coordinator import SupportersCoordinator
 
@@ -50,6 +54,7 @@ class TrackRadarData:
     counters: CountersCoordinator
     supporters: SupportersCoordinator
     scene: SceneCoordinator
+    playlists: PlaylistsCoordinator
 
 
 type TrackRadarConfigEntry = ConfigEntry[TrackRadarData]
@@ -79,7 +84,12 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
     config_entry: TrackRadarConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, entry: TrackRadarConfigEntry, client: RadarClient
+        self,
+        hass: HomeAssistant,
+        entry: TrackRadarConfigEntry,
+        client: RadarClient,
+        history_store: Store[dict[str, Any]],
+        history: dict[str, Any] | None,
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -95,6 +105,8 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         )
         self._client = client
         self._misses: dict[str, int] = {}
+        self._history_store = history_store
+        self.history = TagHistory(history)
 
     async def _async_update_data(self) -> CountersData:
         user_urn = self.config_entry.data[CONF_USER_URN]
@@ -128,6 +140,11 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         }
         excluded = {track.urn for track in page.tracks} - tracks.keys()
         await self._async_sync_devices(profile, tracks, excluded, page.complete)
+        # Write nothing once the entry was removed.
+        if self.history.record(
+            tracks.values(), dt_util.utcnow()
+        ) and self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
+            await self._history_store.async_save(self.history.as_dict())
         return CountersData(profile, tracks, len(excluded), page.complete)
 
     async def _async_sync_devices(

@@ -21,7 +21,7 @@ from homeassistant.helpers import service
 from .const import DOMAIN
 from .coordinator import TrackRadarConfigEntry
 from .scene import niches
-from .tag_advice import advise, tag_table
+from .tag_advice import advise, combo_table, tag_table
 
 SERVICE_GET_SUPPORTERS = "get_supporters"
 SERVICE_GET_SCENE_REPORT = "get_scene_report"
@@ -78,9 +78,10 @@ async def _async_get_scene_report(call: ServiceCall) -> ServiceResponse:
     tracks = list(entry.runtime_data.counters.data.tracks.values())
     return {
         "note": "These are correlations, not causes.",
-        **{k: v for k, v in report.items() if k not in ("tags", "settings")},
+        **{k: v for k, v in report.items() if k not in ("tags", "settings", "combos")},
         "tags": tag_table(report, tracks),
         "niches": tag_table({"tags": niches(report)}, tracks),
+        "combos": combo_table(report, tracks),
         "suggestions": advise(report, tracks),
     }
 

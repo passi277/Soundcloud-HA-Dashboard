@@ -54,6 +54,24 @@
       },
       "tag_mistakes": {
         "default": "mdi:tag-off"
+      },
+      "known_followers": {
+        "default": "mdi:account-check"
+      },
+      "places": {
+        "default": "mdi:map-marker-multiple"
+      },
+      "tag_trends": {
+        "default": "mdi:trending-up"
+      },
+      "tag_combos": {
+        "default": "mdi:link-variant"
+      },
+      "tag_changes": {
+        "default": "mdi:tag-arrow-right"
+      },
+      "playlists": {
+        "default": "mdi:playlist-star"
       }
     },
     "event": {

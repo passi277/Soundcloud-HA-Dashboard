@@ -235,6 +235,87 @@
             "name": "Tabelle"
           }
         }
+      },
+      "known_followers": {
+        "name": "Bekannte Follower",
+        "unit_of_measurement": "Accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Unvollständige Listen"
+          },
+          "rows": {
+            "name": "Tabelle"
+          },
+          "read": {
+            "name": "Gelesene Follower"
+          }
+        }
+      },
+      "places": {
+        "name": "Städte",
+        "unit_of_measurement": "Städte",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Unvollständige Listen"
+          },
+          "rows": {
+            "name": "Tabelle"
+          },
+          "countries": {
+            "name": "Länder"
+          },
+          "sample": {
+            "name": "Stichprobe"
+          }
+        }
+      },
+      "tag_trends": {
+        "name": "Tag-Trends",
+        "unit_of_measurement": "Tags",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          },
+          "months": {
+            "name": "Monate"
+          },
+          "templates": {
+            "name": "Edit-Vorlagen"
+          },
+          "recent_days": {
+            "name": "Neuer Zeitraum in Tagen"
+          }
+        }
+      },
+      "tag_combos": {
+        "name": "Tag-Kombinationen",
+        "unit_of_measurement": "Paare",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
+      },
+      "tag_changes": {
+        "name": "Tag-Änderungen",
+        "unit_of_measurement": "Änderungen",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          },
+          "ready_from": {
+            "name": "Messbar ab"
+          }
+        }
+      },
+      "playlists": {
+        "name": "Passende Playlists",
+        "unit_of_measurement": "Playlists",
+        "state_attributes": {
+          "rows": {
+            "name": "Tabelle"
+          }
+        }
       }
     },
     "event": {

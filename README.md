@@ -4,7 +4,8 @@ Private Integration für Home Assistant. Sie wertet die eigenen Tracks auf
 SoundCloud aus. Sie ist kein offizielles Produkt von SoundCloud, greift nur lesend
 zu und sendet nichts an andere Dienste.
 
-**Stand: Phase 3** (eigene Zahlen, Unterstützer und Szene-Radar).
+**Stand: Phase 4** (eigene Zahlen, Unterstützer, Szene-Radar, Trends, Tag-Änderungen,
+Follower und Orte, Playlists).
 
 ## Voraussetzungen
 
@@ -29,6 +30,7 @@ HACS unterstützt laut eigener Doku nur öffentliche Repositories.
 | Profil | Follower, Tracks, Plays gesamt | aktiv |
 | Profil | Bekannte Unterstützer, Neue Unterstützer, Superfans, Kommentar-Hotspots | aktiv |
 | Profil | Szene-Tracks, Tag-Check, Nischen-Tags, Tag-Empfehlungen, Tag-Fehler | aktiv |
+| Profil | Tag-Trends, Tag-Kombinationen, Tag-Änderungen, Bekannte Follower, Städte, Passende Playlists | aktiv |
 | je Track | Plays, Like-Quote (Likes pro 100 Plays) | aktiv |
 | je Track | Likes, Reposts, Kommentare, Downloads | deaktiviert |
 
@@ -126,6 +128,55 @@ sagt, wie viel des Zeitraums bis zum Ende gelesen wurde. Ob die Suche selbst Tra
 auslässt, zeigt die API nicht. Follower gelten zum Zeitpunkt des Suchlaufs, nicht zum
 Zeitpunkt des Uploads.
 
+### Trends und Kombinationen
+
+- **Tag-Trends:** vergleicht die Uploads der letzten 60 Tage mit den älteren im Zeitraum.
+  Je Artist zählt der Anteil seiner Tracks mit dem Tag, damit ein längerer Zeitraum
+  nichts verzerrt. Gemeldet wird nur, was mehr als 3 Standardfehler abweicht. `months`
+  nennt je Kalendermonat Tracks, Artists, BPM und Anteil der Edits. Der erste und letzte
+  Monat sind meist angeschnitten. Die letzten 14 Tage fehlen immer.
+- **Edit-Vorlagen** (`templates`): Songs, zu denen mindestens 3 Artists einen Edit
+  hochgeladen haben. Erkannt wird nur die Form „Artist - Song (… Edit)“, also nicht alles.
+- **Tag-Kombinationen:** Paare, die besser laufen als jedes der beiden Tags allein. Weil
+  tausende Paare geprüft werden, gilt ein viel strengerer Bereich (99,9 %).
+
+## Tag-Änderungen (vorher/nachher)
+
+Die Integration merkt sich Tags und einmal täglich die Plays der eigenen Tracks. Ändert
+sich ein Tag, vergleicht sie die Plays pro Tag vorher und nachher, je bis zu 28 Tage und
+mindestens 7. `ratio` ist das Verhältnis, `others` der Median der eigenen Tracks ohne
+Änderung im selben Zeitraum.
+
+| `status` | Bedeutung |
+|---|---|
+| `waiting` | nach der Änderung sind noch keine 7 Tage gemessen |
+| `no_baseline` | vor der Änderung gab es keine 7 Tage Messung |
+| `above` / `below` | besser / schlechter als alle Vergleichstracks |
+| `unclear` | im Rahmen der Vergleichstracks |
+| `too_little_data` | unter 30 Plays oder weniger als 3 Vergleichstracks |
+
+`ready_from` nennt das Datum, ab dem eine Änderung an jedem Track messbar ist. Ändere nicht
+alle Tracks gleichzeitig, sonst fehlt der Vergleich. Auch ein klares Ergebnis kann Zufall
+sein oder an einem Repost liegen.
+
+## Follower und Orte
+
+- **Bekannte Follower:** Follower ab der eingestellten Followerzahl. `tracks` zählt, wie
+  viele eigene Tracks der Account geliked oder repostet hat.
+- **Städte:** Orte der Follower und Unterstützer, jede Person einmal. Genannt werden nur
+  Orte ab 3 Personen. `countries` enthält die Länder, `sample` wie viele überhaupt einen
+  Ort angeben. Den Ort schreibt jeder selbst ins Profil, er kann also veraltet sein.
+- Liefert die API nur eine Seite mit genau 200 Followern, fehlt vermutlich der Rest.
+  `read` nennt die gelesene Zahl.
+
+## Passende Playlists
+
+Einmal pro Woche und nach jedem Start sucht die Integration Playlists mit den
+Genre-Tags als Suchwort. Die 40 beliebtesten werden gelesen. Übrig bleiben Playlists mit
+mindestens 10 Tracks von 5 Artists, die in den letzten 180 Tagen geändert wurden und zu
+mindestens 30 % aus Tracks der Szene bestehen (`fit`). Alben und eigene Playlists fehlen.
+Eintragen kann die Integration nichts, dafür musst du die Betreiber selbst fragen.
+
 ## Einstellungen
 
 | Einstellung | Standard |
@@ -146,7 +197,8 @@ Es zählen nur ganze Wörter: `set` trifft „DJ-Set“, aber nicht „Reset“.
 ## Entfernen
 
 Integration unter **Geräte & Dienste** löschen. Zugangsdaten, Token,
-gemerkte Accounts und die Szene-Auswertung werden dabei gelöscht. Aufgezeichnete Statistiken bleiben in Home Assistant und lassen sich unter
+gemerkte Accounts, die Szene-Auswertung und der Tag-Verlauf werden dabei gelöscht.
+Aufgezeichnete Statistiken bleiben in Home Assistant und lassen sich unter
 **Entwicklerwerkzeuge → Statistik** entfernen.
 
 ## Entwicklung

@@ -137,6 +137,20 @@ def advise(
     ]
 
 
+def combo_table(
+    report: dict[str, Any], tracks: Iterable[Track]
+) -> list[dict[str, Any]]:
+    """Return the pairs of tags and how many own tracks use both."""
+    own = [track_tags(track).keys() for track in tracks]
+    return [
+        {
+            **{k: v for k, v in row.items() if k != "keys"},
+            "own_tracks": sum(set(row["keys"]) <= tags for tags in own),
+        }
+        for row in report["combos"]
+    ]
+
+
 def tag_table(report: dict[str, Any], tracks: Iterable[Track]) -> list[dict[str, Any]]:
     """Return the tags of the scene and how many own tracks use them."""
     own = [track_tags(track) for track in tracks]

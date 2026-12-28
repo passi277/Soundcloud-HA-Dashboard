@@ -11,6 +11,7 @@ from homeassistant.helpers.typing import ConfigType
 from .api import LikesBudget, RadarClient, TokenManager
 from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
+from .playlist_coordinator import PlaylistsCoordinator
 from .scene_coordinator import SceneCoordinator
 from .services import async_setup_services
 from .supporter_coordinator import SupportersCoordinator
@@ -52,7 +53,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         tokens,
         likes_budget=LikesBudget(stored.get("likes_requests", ())),
     )
-    counters = CountersCoordinator(hass, entry, client)
+    history_store = _store(hass, entry.entry_id, "history")
+    counters = CountersCoordinator(
+        hass, entry, client, history_store, await history_store.async_load()
+    )
     await counters.async_config_entry_first_refresh()
     supporters = SupportersCoordinator(
         hass, entry, client, counters, supporter_store, stored
@@ -61,7 +65,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     scene = SceneCoordinator(
         hass, entry, client, counters, scene_store, await scene_store.async_load()
     )
-    entry.runtime_data = TrackRadarData(client, counters, supporters, scene)
+    playlists = PlaylistsCoordinator(hass, entry, client, counters, scene.settings)
+    entry.runtime_data = TrackRadarData(client, counters, supporters, scene, playlists)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Reading all lists takes a while and must not delay or break the counters.
@@ -71,6 +76,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     if scene.enabled and scene.data is None:
         entry.async_create_background_task(
             hass, scene.async_refresh(), "track_radar scene"
+        )
+    if scene.enabled:
+        entry.async_create_background_task(
+            hass, playlists.async_refresh(), "track_radar playlists"
         )
     return True
 
@@ -82,7 +91,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:
     """Delete everything that was stored for the entry."""
-    for name in ("token", "supporters", "scene"):
+    for name in ("token", "supporters", "scene", "history"):
         await _store(hass, entry.entry_id, name).async_remove()
 
 

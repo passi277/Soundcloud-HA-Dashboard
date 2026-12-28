@@ -235,6 +235,87 @@
             "name": "Table"
           }
         }
+      },
+      "known_followers": {
+        "name": "Well-known followers",
+        "unit_of_measurement": "accounts",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Incomplete lists"
+          },
+          "rows": {
+            "name": "Table"
+          },
+          "read": {
+            "name": "Followers read"
+          }
+        }
+      },
+      "places": {
+        "name": "Cities",
+        "unit_of_measurement": "cities",
+        "state_attributes": {
+          "incomplete_lists": {
+            "name": "Incomplete lists"
+          },
+          "rows": {
+            "name": "Table"
+          },
+          "countries": {
+            "name": "Countries"
+          },
+          "sample": {
+            "name": "Sample"
+          }
+        }
+      },
+      "tag_trends": {
+        "name": "Tag trends",
+        "unit_of_measurement": "tags",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          },
+          "months": {
+            "name": "Months"
+          },
+          "templates": {
+            "name": "Edit templates"
+          },
+          "recent_days": {
+            "name": "Recent period in days"
+          }
+        }
+      },
+      "tag_combos": {
+        "name": "Tag combinations",
+        "unit_of_measurement": "pairs",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          }
+        }
+      },
+      "tag_changes": {
+        "name": "Tag changes",
+        "unit_of_measurement": "changes",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          },
+          "ready_from": {
+            "name": "Measurable from"
+          }
+        }
+      },
+      "playlists": {
+        "name": "Matching playlists",
+        "unit_of_measurement": "playlists",
+        "state_attributes": {
+          "rows": {
+            "name": "Table"
+          }
+        }
       }
     },
     "event": {

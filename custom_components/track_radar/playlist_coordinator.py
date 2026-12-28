@@ -1,0 +1,84 @@
+"""Coordinator for playlists that may suit the own tracks."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import ApiError, AuthError, FoundPlaylist, RadarClient, RateLimitedError
+from .const import DOMAIN, LOGGER
+from .coordinator import CountersCoordinator, TrackRadarConfigEntry
+from .playlists import PlaylistMatch, candidates, judge
+from .scene import SceneSettings
+
+SCAN_INTERVAL = timedelta(days=7)
+RETRY_INTERVAL = timedelta(hours=6)
+# Every candidate costs one request.
+MAX_CANDIDATES = 40
+
+
+class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
+    """Search playlists once a week. Nothing of it is ever stored."""
+
+    config_entry: TrackRadarConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: TrackRadarConfigEntry,
+        client: RadarClient,
+        counters: CountersCoordinator,
+        settings: SceneSettings,
+    ) -> None:
+        """Initialize the coordinator."""
+        super().__init__(
+            hass,
+            LOGGER,
+            config_entry=entry,
+            name="Track Radar playlists",
+            update_interval=SCAN_INTERVAL if settings.terms else None,
+            always_update=True,
+        )
+        self._client = client
+        self._counters = counters
+        self._settings = settings
+        self.data = None
+
+    async def _async_update_data(self) -> list[PlaylistMatch] | None:
+        if not self._settings.terms:
+            return None
+        self.update_interval = RETRY_INTERVAL
+        own_urn = self._counters.data.profile.urn
+        matches: list[PlaylistMatch] = []
+        try:
+            found: list[FoundPlaylist] = []
+            for term in self._settings.terms:
+                found += (await self._client.async_search_playlists(term)).items
+            for playlist in candidates(
+                found, own_urn, dt_util.utcnow(), MAX_CANDIDATES
+            ):
+                try:
+                    tracks = await self._client.async_get_playlist_tracks(playlist.urn)
+                except AuthError, RateLimitedError:
+                    raise
+                except ApiError:
+                    # Deleted or private by now.
+                    continue
+                if match := judge(playlist, tracks, self._settings, own_urn):
+                    matches.append(match)
+        except AuthError as err:
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
+        except ApiError as err:
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        self.update_interval = SCAN_INTERVAL
+        return sorted(matches, key=lambda m: (-(m.likes or 0), -m.fit))

@@ -19,6 +19,7 @@ async def async_get_config_entry_diagnostics(
     supporters = entry.runtime_data.supporters
     found = supporters.data
     scene = entry.runtime_data.scene
+    playlists = entry.runtime_data.playlists
     return {
         "last_update_success": coordinator.last_update_success,
         "update_interval_hours": interval.total_seconds() / 3600 if interval else None,
@@ -29,6 +30,10 @@ async def async_get_config_entry_diagnostics(
         "tracks_with_unknown": {
             name: sum(getattr(t, name) is None for t in data.tracks.values())
             for name in COUNTERS
+        },
+        "playlists": {
+            "last_update_success": playlists.last_update_success,
+            "found": None if playlists.data is None else len(playlists.data),
         },
         "supporters": {
             "last_update_success": supporters.last_update_success,
@@ -45,6 +50,14 @@ async def async_get_config_entry_diagnostics(
                     "superfans": len(found.superfans),
                     "hotspots": sum(len(h) for h in found.hotspots.values()),
                     "incomplete_lists": found.incomplete,
+                    "followers_read": found.followers_read,
+                    "known_followers": len(found.known_followers or ()),
+                    "places": {
+                        key: found.places[key]
+                        for key in ("people", "with_city", "with_country")
+                    },
+                    "cities": len(found.places["cities"]),
+                    "countries": len(found.places["countries"]),
                 }
             ),
         },
@@ -57,6 +70,9 @@ async def async_get_config_entry_diagnostics(
                     "coverage": scene.data["coverage"],
                     "sample": scene.data["sample"],
                     "tags": len(scene.data["tags"]),
+                    "combos": len(scene.data["combos"]),
+                    "trends": len((scene.data["trends"] or {}).get("tags", ())),
+                    "templates": len((scene.data["trends"] or {}).get("templates", ())),
                 }
             ),
         },
