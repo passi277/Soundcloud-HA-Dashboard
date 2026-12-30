@@ -27,6 +27,29 @@ def event(hass):
     return state(hass, "new_numbers_event", "event")
 
 
+async def phone(hass, name, key, entity_id):
+    """Run a blueprint. There is no phone, so it sends its message as an event."""
+    path = Path(__file__).parent.parent / (
+        f"blueprints/automation/track_radar/{name}.yaml"
+    )
+    data = await hass.async_add_executor_job(load_yaml, path)
+    blueprint = Blueprint(
+        data, expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA
+    )
+    assert blueprint.validate() is None
+    inputs = {key: entity_id, "notify_device": "device"}
+    config = BlueprintInputs(
+        blueprint, {"use_blueprint": {"path": "x.yaml", "input": inputs}}
+    ).async_substitute()
+    (action,) = config["actions"]
+    texts = {key: action[key] for key in ("title", "message")}
+    config["actions"] = [{"event": "sent", "event_data": texts | action["data"]}]
+    sent = async_capture_events(hass, "sent")
+    assert await async_setup_component(hass, "automation", {"automation": config})
+    await hass.async_block_till_done()
+    return sent
+
+
 async def later(hass, freezer, **delta):
     freezer.tick(timedelta(**(delta or {"hours": 6, "minutes": 1})))
     async_fire_time_changed(hass)
@@ -109,26 +132,8 @@ async def test_title_is_not_recorded(hass, session, entry):
 async def test_blueprint(hass, session, entry, freezer, clock, channel, importance):
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to(clock)
-    path = Path(__file__).parent.parent / (
-        "blueprints/automation/track_radar/new_numbers.yaml"
-    )
-    data = await hass.async_add_executor_job(load_yaml, path)
-    blueprint = Blueprint(
-        data, expected_domain="automation", schema=AUTOMATION_BLUEPRINT_SCHEMA
-    )
-    assert blueprint.validate() is None
     await setup(hass, entry)
-    inputs = {"numbers_event": event(hass).entity_id, "notify_device": "device"}
-    config = BlueprintInputs(
-        blueprint, {"use_blueprint": {"path": "x.yaml", "input": inputs}}
-    ).async_substitute()
-    # There is no phone in the test, so send the message as an event instead.
-    (action,) = config["actions"]
-    texts = {key: action[key] for key in ("title", "message")}
-    config["actions"] = [{"event": "sent", "event_data": texts | action["data"]}]
-    sent = async_capture_events(hass, "sent")
-    assert await async_setup_component(hass, "automation", {"automation": config})
-    await hass.async_block_till_done()
+    sent = await phone(hass, "new_numbers", "numbers_event", event(hass).entity_id)
 
     session.routes[PROFILE] = FakeResponse(body=user(followers_count=101))
     session.routes[TRACKS] = page(
@@ -158,3 +163,10 @@ async def test_blueprint(hass, session, entry, freezer, clock, channel, importan
     await later(hass, freezer)
     assert event(hass).attributes["plays"] == 1234
     assert len(sent) == 1
+
+    # Neither may an outage swallow what it brought.
+    session.routes[TRACKS] = FakeResponse(404)
+    await later(hass, freezer)
+    session.routes[TRACKS] = page(track(1, playback_count=2235, favoritings_count=48))
+    await later(hass, freezer)
+    assert sent[1].data["message"] == "+1 Play\nAm meisten: Demo Track 1 (+1 Play)"

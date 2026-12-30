@@ -23,6 +23,7 @@ from .restarts import StartGuard
 from .scene_coordinator import SceneCoordinator
 from .services import async_setup_services
 from .supporter_coordinator import SupportersCoordinator
+from .weekly import WeekLog
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 STORES = (
@@ -35,6 +36,7 @@ STORES = (
     "kinds",
     "counters",
     "starts",
+    "week",
 )
 PLATFORMS = [Platform.EVENT, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -103,8 +105,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     )
     kinds_store = _store(hass, entry.entry_id, "kinds")
     kinds = TrackKinds(kinds_store, await kinds_store.async_load())
+    week_store = _store(hass, entry.entry_id, "week")
+    week = WeekLog(await week_store.async_load())
     entry.runtime_data = TrackRadarData(
-        client, counters, supporters, scene, playlists, kinds
+        client, counters, supporters, scene, playlists, kinds, week, week_store
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

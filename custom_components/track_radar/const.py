@@ -35,6 +35,8 @@ DEFAULT_RETENTION_DAYS: Final = 90
 NEW_DAYS: Final = 7
 EVENT_NEW_SUPPORTERS: Final = "new_supporters"
 EVENT_NEW_NUMBERS: Final = "new_numbers"
+EVENT_MILESTONE: Final = "release_milestone"
+EVENT_WEEKLY: Final = "weekly_review"
 
 # Scene
 MODEL_TRACK: Final = "Track"

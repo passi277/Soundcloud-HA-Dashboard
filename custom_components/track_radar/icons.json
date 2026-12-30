@@ -80,6 +80,12 @@
       },
       "new_numbers": {
         "default": "mdi:chart-line"
+      },
+      "release_milestone": {
+        "default": "mdi:flag-checkered"
+      },
+      "weekly_review": {
+        "default": "mdi:calendar-week"
       }
     },
     "switch": {

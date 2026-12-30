@@ -374,6 +374,74 @@
             "name": "Since"
           }
         }
+      },
+      "release_milestone": {
+        "name": "Release comparison",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "release_milestone": "Release comparison"
+            }
+          },
+          "count": {
+            "name": "Count"
+          },
+          "releases": {
+            "name": "Releases"
+          }
+        }
+      },
+      "weekly_review": {
+        "name": "Weekly review",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "weekly_review": "Weekly review"
+            }
+          },
+          "plays": {
+            "name": "New plays"
+          },
+          "likes": {
+            "name": "New likes"
+          },
+          "reposts": {
+            "name": "New reposts"
+          },
+          "comments": {
+            "name": "New comments"
+          },
+          "downloads": {
+            "name": "New downloads"
+          },
+          "followers": {
+            "name": "New followers"
+          },
+          "new_uploads": {
+            "name": "New uploads"
+          },
+          "top_title": {
+            "name": "Most played upload"
+          },
+          "top_plays": {
+            "name": "Its new plays"
+          },
+          "since": {
+            "name": "Since"
+          },
+          "plays_before": {
+            "name": "New plays of the week before"
+          },
+          "tip_title": {
+            "name": "Tag tip for"
+          },
+          "tip_join": {
+            "name": "Join to"
+          },
+          "tip_add": {
+            "name": "Add"
+          }
+        }
       }
     },
     "switch": {

@@ -1,10 +1,11 @@
-"""What changed between two updates of the own counters."""
+"""What changed between two looks at the own counters."""
 
 from __future__ import annotations
 
-from collections.abc import Collection
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import asdict, dataclass
 from datetime import datetime
+from typing import Any
 
 from .api.models import Profile, Track
 from .counter_log import COUNTERS
@@ -18,6 +19,31 @@ class Snapshot:
     profile: Profile
     uploads: Collection[Track]
     complete: bool
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the numbers to store."""
+        return {
+            "updated_at": self.taken_at.isoformat(),
+            "profile": asdict(self.profile),
+            "tracks": [asdict(track) for track in self.uploads],
+            "complete": self.complete,
+        }
+
+
+def load_snapshot(stored: Mapping[str, Any]) -> Snapshot | None:
+    """Return stored numbers, or None if another version stored other fields."""
+    try:
+        return Snapshot(
+            datetime.fromisoformat(stored["updated_at"]),
+            Profile(**stored["profile"]),
+            [
+                Track(**item | {"tags": tuple(item["tags"])})
+                for item in stored["tracks"]
+            ],
+            stored["complete"],
+        )
+    except KeyError, TypeError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)

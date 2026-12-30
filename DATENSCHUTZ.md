@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.12.0.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.13.0.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -16,7 +16,8 @@ Genres.
 | Client-ID, Client-Secret, Token | lokal in Home Assistant | bis zum Entfernen der Integration |
 | Eigenes Profil: Name, Kennung, Adresse, Followerzahl | lokal in Home Assistant | Geräteeintrag bis zum Entfernen, Verlauf nach Einstellung von Home Assistant |
 | Eigene Tracks: Titel, Kennung, Adresse, Zähler | lokal in Home Assistant | wie oben |
-| Unterschiede zum vorigen Abruf der eigenen Zahlen, dazu der Titel des meistgespielten eigenen Uploads | lokal in Home Assistant. Mit der Push-Automation auch auf dem Handy, zugestellt über den Push-Dienst von Google oder Apple. Keine Daten anderer Personen | Verlauf nach Einstellung von Home Assistant |
+| Ereignisse zu den eigenen Zahlen (neue Zahlen, Release-Vergleich, Wochenrückblick) mit Titeln eigener Uploads | lokal in Home Assistant. Mit der Push-Automation auch auf dem Handy, zugestellt über den Push-Dienst von Google oder Apple. Keine Daten anderer Personen | Verlauf nach Einstellung von Home Assistant |
+| Stand der eigenen Uploads beim letzten Wochenrückblick und die neuen Plays der Woche davor | lokal in Home Assistant | bis zum nächsten Rückblick |
 | Letzter Abruf des eigenen Profils und der eigenen Uploads, damit ein Neustart nichts neu laden muss | lokal in Home Assistant | bis zum nächsten Abruf |
 | Accounts, die eigene Tracks liken oder reposten: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Accounts, die dem eigenen Profil folgen: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | wie oben |
@@ -58,5 +59,5 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts und Kennungen, der letzte Abruf der eigenen Uploads, die Zähler der Sets und Releases, die gewählten Track-Arten und Genres, die Szene-Auswertung und der Tag-Verlauf gelöscht.
+gemerkte Accounts und Kennungen, der letzte Abruf der eigenen Uploads, die Zähler der Sets und Releases, der Stand für den Wochenrückblick, die gewählten Track-Arten und Genres, die Szene-Auswertung und der Tag-Verlauf gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

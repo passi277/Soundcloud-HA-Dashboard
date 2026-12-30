@@ -40,14 +40,23 @@ class ReleaseLog:
         """Return the state to store."""
         return {"checked": self._checked, "uploads": self._uploads}
 
-    def record(self, tracks: Iterable[Track], now: datetime, *, complete: bool) -> None:
-        """Take note of the current counters."""
+    def record(
+        self, tracks: Iterable[Track], now: datetime, *, complete: bool
+    ) -> list[tuple[str, int]]:
+        """Take note of the current counters. Return the milestones just reached."""
+        reached = []
         for track in tracks:
             item = self._uploads.get(track.urn)
             if item is None:
                 item = self._uploads[track.urn] = self._start(track, now)
             item["seen"] = now.isoformat()
+            before = set(item["days"])
             self._fill(item, track, now)
+            reached += [
+                (track.urn, day)
+                for day in MILESTONES
+                if str(day) in item["days"].keys() - before
+            ]
         if complete:
             self._checked = now.isoformat()
             self._uploads = {
@@ -55,6 +64,7 @@ class ReleaseLog:
                 for urn, item in self._uploads.items()
                 if now - datetime.fromisoformat(item["seen"]) <= FORGET_AFTER
             }
+        return reached
 
     def _start(self, track: Track, now: datetime) -> dict[str, Any]:
         created = parse_time(track.created_at)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -36,7 +36,7 @@ from .const import (
     MODEL_SET,
 )
 from .counter_log import CounterLog
-from .news import News, Snapshot, compare
+from .news import News, Snapshot, compare, load_snapshot
 from .releases import ReleaseLog
 from .selection import is_selected
 from .tag_history import TagHistory
@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from .playlist_coordinator import PlaylistsCoordinator
     from .scene_coordinator import SceneCoordinator
     from .supporter_coordinator import SupportersCoordinator
+    from .weekly import WeekLog
 
 # A track must be missing from this many complete lists in a row before the
 # integration asks whether it is gone.
@@ -62,6 +63,8 @@ class TrackRadarData:
     scene: SceneCoordinator
     playlists: PlaylistsCoordinator
     kinds: TrackKinds
+    week: WeekLog
+    week_store: Store[dict[str, Any]]
 
 
 type TrackRadarConfigEntry = ConfigEntry[TrackRadarData]
@@ -135,37 +138,32 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self._stored = counters
         self._interval = interval
         self.updated_at: datetime | None = None
-        self._last: Snapshot | None = None
+        self.snapshot: Snapshot | None = None
         # What the last update brought, None before the second one.
         self.news: News | None = None
+        # Uploads that the last update found 1, 7 or 30 days old, with that day.
+        self.reached: list[tuple[str, int]] = []
 
     async def _async_restore(self) -> CountersData | None:
         """Return the numbers from before the restart while they are recent."""
         stored, self._stored = self._stored, None
         if not stored:
             return None
-        updated_at = datetime.fromisoformat(stored["updated_at"])
-        try:
-            profile = Profile(**stored["profile"])
-            uploads = [
-                Track(**item | {"tags": tuple(item["tags"])})
-                for item in stored["tracks"]
-            ]
-        except TypeError:
-            # Another version stored other fields.
+        if (snapshot := load_snapshot(stored)) is None:
             return None
-        self._last = Snapshot(updated_at, profile, uploads, stored["complete"])
+        self.snapshot = snapshot
+        updated_at, profile = snapshot.taken_at, snapshot.profile
         age = dt_util.utcnow() - updated_at
         # A time in the future comes from a wrong clock.
         if not timedelta(0) <= age < self._interval:
             return None
         # The settings may have changed, so sort the uploads again.
-        tracks, sets = self._split(uploads)
+        tracks, sets = self._split(snapshot.uploads)
         # Nothing new was read, so nothing can be missing either.
         await self._async_sync_devices(profile, tracks, sets, False)
         self.update_interval = max(self._interval - age, timedelta(minutes=1))
         self.updated_at = updated_at
-        return CountersData(profile, tracks, sets, stored["complete"])
+        return CountersData(profile, tracks, sets, snapshot.complete)
 
     def _split(
         self, uploads: Iterable[Track]
@@ -212,26 +210,21 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self.sets_log.record(
             sets.values(), dt_util.now().date(), complete=page.complete
         )
-        self.releases.record(page.tracks, dt_util.utcnow(), complete=page.complete)
+        self.reached = self.releases.record(
+            page.tracks, dt_util.utcnow(), complete=page.complete
+        )
         self.updated_at = dt_util.utcnow()
         snapshot = Snapshot(self.updated_at, profile, page.tracks, page.complete)
-        if self._last is not None:
-            self.news = compare(self._last, snapshot)
-        self._last = snapshot
+        if self.snapshot is not None:
+            self.news = compare(self.snapshot, snapshot)
+        self.snapshot = snapshot
         # Write nothing once the entry was removed.
         if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
             if changed:
                 await self._history_store.async_save(self.history.as_dict())
             await self._sets_store.async_save(self.sets_log.as_dict())
             await self._releases_store.async_save(self.releases.as_dict())
-            await self._counters_store.async_save(
-                {
-                    "updated_at": self.updated_at.isoformat(),
-                    "profile": asdict(profile),
-                    "tracks": [asdict(track) for track in page.tracks],
-                    "complete": page.complete,
-                }
-            )
+            await self._counters_store.async_save(snapshot.as_dict())
         return CountersData(profile, tracks, sets, page.complete)
 
     async def _async_sync_devices(

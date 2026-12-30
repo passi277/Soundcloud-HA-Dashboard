@@ -34,8 +34,9 @@ den ersten 25 Zeilen der Sensoren.
 - Der Verlauf kommt aus der Langzeitstatistik der Zähler. Deaktivierte Zähler haben keinen
   Verlauf.
 - **Sets** sind alle Uploads, die wegen Länge oder Titel nicht als Track zählen. Sie
-  haben in Home Assistant nur die Genre-Schalter und fließen nicht in Sensoren, Ereignisse
-  oder die Tag-Auswertung der Tracks ein.
+  haben in Home Assistant nur die Genre-Schalter und fließen nicht in Sensoren oder die
+  Tag-Auswertung der Tracks ein. In den Ereignissen „Neue Zahlen“, „Release-Vergleich“ und
+  „Wochenrückblick“ zählen sie mit.
   Ihren Verlauf (ein Wert pro Tag) speichert die Integration selbst.
 - **Überblick** zählt Tracks und Sets zusammen. Der Umschalter darüber zeigt nur Tracks
   oder nur Sets. Der gemeinsame Verlauf beginnt, sobald es von beiden Werte gibt. Die
@@ -75,7 +76,8 @@ den ersten 25 Zeilen der Sensoren.
   sie um, das merkt sich der jeweilige Browser.
 - Die Listen der Sets werden einmal am Tag gelesen, nach einem Neustart noch einmal, weil
   Namen nicht gespeichert werden. Ist zu wenig vom Tageslimit für Likes übrig, kommen erst
-  Reposts und Kommentare und die Likes, sobald es wieder reicht. Die Seite nennt die Zeit.
+  Reposts und Kommentare und die Likes, sobald es wieder reicht. Die Seite nennt die Zeit
+  und zeigt bis dahin „Likes laden noch“; die Punkte gelten als vorläufig.
 - „Export“ speichert den aktuellen Stand als einzelne HTML-Datei, die ohne Home Assistant
   aufgeht. Namen von Unterstützern und Followern sind nur auf Wunsch dabei. Den Knopf gibt
   es nur in breiten Fenstern.
@@ -132,6 +134,18 @@ verändert hat. Sie nennt die Unterschiede zum vorigen Abruf über alle Tracks u
 meisten neuen Plays. Ein Minus ist möglich, zum Beispiel wenn ein Like verschwindet. Ein
 Neustart allein löst nichts aus. Blueprint für die Push-Nachricht, nachts ohne Ton:
 [`new_numbers.yaml`](blueprints/automation/track_radar/new_numbers.yaml)
+
+**Release-Vergleich:** Diese Ereignis-Entität löst aus, wenn ein Upload 1, 7 oder 30 Tage
+alt ist. Sie nennt die Zahlen und wie viel Prozent mehr oder weniger Plays es sind als beim
+Median deiner früheren Tracks oder Sets im gleichen Alter. Verglichen wird nur mit Uploads,
+deren erste Tage die Integration gemessen hat. Blueprint:
+[`release_milestone.yaml`](blueprints/automation/track_radar/release_milestone.yaml)
+
+**Wochenrückblick:** Diese Ereignis-Entität löst sonntags um 18 Uhr aus, oder sobald es danach
+geht: Zuwachs seit dem letzten Rückblick, Upload mit den meisten neuen Plays und ein
+Tag-Tipp. Tracks, deren Tags in den letzten 28 Tagen geändert wurden, bekommen keinen Tipp,
+weil sie noch gemessen werden. Der erste Rückblick braucht mindestens 3 Tage Daten.
+Blueprint: [`weekly_review.yaml`](blueprints/automation/track_radar/weekly_review.yaml)
 
 **Neustarts**
 

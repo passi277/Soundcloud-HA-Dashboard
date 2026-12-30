@@ -1,0 +1,89 @@
+blueprint:
+  name: "Track Radar: Wochenrückblick"
+  description: >-
+    Schickt sonntags um 18 Uhr eine Push-Nachricht mit dem Zuwachs der Woche, dem Upload mit
+    den meisten neuen Plays und dem wichtigsten Tag-Tipp. War Home Assistant da aus, kommt
+    sie nach dem Start.
+  domain: automation
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    week_event:
+      name: Ereignis
+      description: Die Ereignis-Entität „Wochenrückblick“ von Track Radar.
+      selector:
+        entity:
+          filter:
+            - integration: track_radar
+              domain: event
+    notify_device:
+      name: Handy
+      description: Ein Gerät mit der Home-Assistant-App.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    dashboard_path:
+      name: Seite beim Antippen
+      default: /track-radar
+      selector:
+        text:
+
+mode: queued
+
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: !input week_event
+    options:
+      event_type: weekly_review
+
+variables:
+  week_event: !input week_event
+  dashboard_path: !input dashboard_path
+  message: >-
+    {% set ns = namespace(parts=[]) %}
+    {% for key, one, many in [
+      ('new_uploads', 'neuer Upload', 'neue Uploads'), ('plays', 'Play', 'Plays'),
+      ('likes', 'Like', 'Likes'), ('reposts', 'Repost', 'Reposts'),
+      ('comments', 'Kommentar', 'Kommentare'), ('downloads', 'Download', 'Downloads'),
+      ('followers', 'Follower', 'Follower')] %}
+    {% set value = state_attr(week_event, key) | int(0) %}
+    {% if value %}
+    {% set ns.parts = ns.parts + [('{:+,}'.format(value) | replace(',', '.') | replace('-', '−'))
+      ~ ' ' ~ (one if value | abs == 1 else many)] %}
+    {% endif %}
+    {% endfor %}
+    {% set lines = namespace(all=[ns.parts | join(' · ') or 'Keine neuen Zahlen']) %}
+    {% set before = state_attr(week_event, 'plays_before') %}
+    {% if before is not none %}
+    {% set lines.all = lines.all + ['Neue Plays davor: '
+      ~ '{:,}'.format(before) | replace(',', '.') | replace('-', '−')] %}
+    {% endif %}
+    {% if state_attr(week_event, 'top_title') %}
+    {% set lines.all = lines.all + ['Am meisten: ' ~ state_attr(week_event, 'top_title')
+      ~ ' (+' ~ '{:,}'.format(state_attr(week_event, 'top_plays')) | replace(',', '.')
+      ~ ')'] %}
+    {% endif %}
+    {% set join, add = state_attr(week_event, 'tip_join'), state_attr(week_event, 'tip_add') %}
+    {% if join or add %}
+    {% set lines.all = lines.all + ['Tag-Tipp für ' ~ state_attr(week_event, 'tip_title')
+      ~ ': ' ~ ('„' ~ join ~ '“ als ein Tag schreiben' if join
+      else add | join(', ') ~ ' ergänzen')] %}
+    {% endif %}
+    {{ lines.all | join('\n') }}
+
+actions:
+  - alias: Push-Nachricht senden
+    domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: >-
+      Track Radar: Rückblick seit {{ (state_attr(week_event, 'since') | as_datetime
+      | as_local).strftime('%d.%m.') }}
+    message: "{{ message }}"
+    data:
+      channel: Track Radar
+      group: track-radar
+      url: "{{ dashboard_path }}"
+      clickAction: "{{ dashboard_path }}"
