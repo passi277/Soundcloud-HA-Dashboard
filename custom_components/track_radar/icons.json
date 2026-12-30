@@ -77,6 +77,9 @@
     "event": {
       "new_supporters": {
         "default": "mdi:account-alert"
+      },
+      "new_numbers": {
+        "default": "mdi:chart-line"
       }
     },
     "switch": {

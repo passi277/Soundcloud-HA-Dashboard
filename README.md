@@ -126,6 +126,13 @@ Lauf nach einer Änderung der Einstellungen. Auch ein Account, der erst später 
 Schwelle wächst, zählt als neu. Blueprint für die Push-Nachricht:
 [`new_supporter.yaml`](blueprints/automation/track_radar/new_supporter.yaml)
 
+**Neue Zahlen:** Die Ereignis-Entität „Neue Zahlen“ löst nach jedem Abruf aus, der etwas
+verändert hat. Sie nennt die Unterschiede zum vorigen Abruf über alle Tracks und Sets
+(Plays, Likes, Reposts, Kommentare, Downloads, Follower, Uploads) und den Upload mit den
+meisten neuen Plays. Ein Minus ist möglich, zum Beispiel wenn ein Like verschwindet. Ein
+Neustart allein löst nichts aus. Blueprint für die Push-Nachricht, nachts ohne Ton:
+[`new_numbers.yaml`](blueprints/automation/track_radar/new_numbers.yaml)
+
 **Neustarts**
 
 Nach einem Neustart fragt die Integration nur ab, was sie nicht speichern soll: die

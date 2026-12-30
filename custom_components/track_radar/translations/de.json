@@ -334,6 +334,46 @@
             "name": "Schwelle"
           }
         }
+      },
+      "new_numbers": {
+        "name": "Neue Zahlen",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_numbers": "Neue Zahlen"
+            }
+          },
+          "plays": {
+            "name": "Neue Plays"
+          },
+          "likes": {
+            "name": "Neue Likes"
+          },
+          "reposts": {
+            "name": "Neue Reposts"
+          },
+          "comments": {
+            "name": "Neue Kommentare"
+          },
+          "downloads": {
+            "name": "Neue Downloads"
+          },
+          "followers": {
+            "name": "Neue Follower"
+          },
+          "new_uploads": {
+            "name": "Neue Uploads"
+          },
+          "top_title": {
+            "name": "Meistgespielter Upload"
+          },
+          "top_plays": {
+            "name": "Dessen neue Plays"
+          },
+          "since": {
+            "name": "Seit"
+          }
+        }
       }
     },
     "switch": {

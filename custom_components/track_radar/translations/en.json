@@ -334,6 +334,46 @@
             "name": "Threshold"
           }
         }
+      },
+      "new_numbers": {
+        "name": "New numbers",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_numbers": "New numbers"
+            }
+          },
+          "plays": {
+            "name": "New plays"
+          },
+          "likes": {
+            "name": "New likes"
+          },
+          "reposts": {
+            "name": "New reposts"
+          },
+          "comments": {
+            "name": "New comments"
+          },
+          "downloads": {
+            "name": "New downloads"
+          },
+          "followers": {
+            "name": "New followers"
+          },
+          "new_uploads": {
+            "name": "New uploads"
+          },
+          "top_title": {
+            "name": "Most played upload"
+          },
+          "top_plays": {
+            "name": "Its new plays"
+          },
+          "since": {
+            "name": "Since"
+          }
+        }
       }
     },
     "switch": {

@@ -34,6 +34,7 @@ DEFAULT_RETENTION_DAYS: Final = 90
 # How long a supporter counts as new on the dashboard.
 NEW_DAYS: Final = 7
 EVENT_NEW_SUPPORTERS: Final = "new_supporters"
+EVENT_NEW_NUMBERS: Final = "new_numbers"
 
 # Scene
 MODEL_TRACK: Final = "Track"

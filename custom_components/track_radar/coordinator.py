@@ -36,6 +36,7 @@ from .const import (
     MODEL_SET,
 )
 from .counter_log import CounterLog
+from .news import News, Snapshot, compare
 from .releases import ReleaseLog
 from .selection import is_selected
 from .tag_history import TagHistory
@@ -134,6 +135,9 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         self._stored = counters
         self._interval = interval
         self.updated_at: datetime | None = None
+        self._last: Snapshot | None = None
+        # What the last update brought, None before the second one.
+        self.news: News | None = None
 
     async def _async_restore(self) -> CountersData | None:
         """Return the numbers from before the restart while they are recent."""
@@ -141,10 +145,6 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         if not stored:
             return None
         updated_at = datetime.fromisoformat(stored["updated_at"])
-        age = dt_util.utcnow() - updated_at
-        # A time in the future comes from a wrong clock.
-        if not timedelta(0) <= age < self._interval:
-            return None
         try:
             profile = Profile(**stored["profile"])
             uploads = [
@@ -153,6 +153,11 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
             ]
         except TypeError:
             # Another version stored other fields.
+            return None
+        self._last = Snapshot(updated_at, profile, uploads, stored["complete"])
+        age = dt_util.utcnow() - updated_at
+        # A time in the future comes from a wrong clock.
+        if not timedelta(0) <= age < self._interval:
             return None
         # The settings may have changed, so sort the uploads again.
         tracks, sets = self._split(uploads)
@@ -209,6 +214,10 @@ class CountersCoordinator(DataUpdateCoordinator[CountersData]):
         )
         self.releases.record(page.tracks, dt_util.utcnow(), complete=page.complete)
         self.updated_at = dt_util.utcnow()
+        snapshot = Snapshot(self.updated_at, profile, page.tracks, page.complete)
+        if self._last is not None:
+            self.news = compare(self._last, snapshot)
+        self._last = snapshot
         # Write nothing once the entry was removed.
         if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
             if changed:
