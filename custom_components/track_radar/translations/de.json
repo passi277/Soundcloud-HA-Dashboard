@@ -452,6 +452,25 @@
             "name": "Ergänzen"
           }
         }
+      },
+      "played": {
+        "name": "Gespielt",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "played": "Neue Treffer"
+            }
+          },
+          "count": {
+            "name": "Neue Treffer"
+          },
+          "sure": {
+            "name": "Davon sicher"
+          },
+          "titles": {
+            "name": "Eigene Tracks"
+          }
+        }
       }
     },
     "switch": {

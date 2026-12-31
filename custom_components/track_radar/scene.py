@@ -17,6 +17,7 @@ import math
 import re
 from statistics import mean, median, stdev
 from typing import Any
+import unicodedata
 
 from .api import FoundTrack, Track
 from .genres import plain
@@ -624,7 +625,7 @@ def _month(samples: list[_Sample]) -> dict[str, Any]:
     }
 
 
-def _trends(samples: Sequence[_Sample]) -> dict[str, Any] | None:
+def _trends(samples: Sequence[_Sample], center: float) -> dict[str, Any] | None:
     """Describe what changes over time. Every artist has the same weight."""
     recent = [s for s in samples if s.age <= RECENT_DAYS]
     earlier = [s for s in samples if s.age > RECENT_DAYS]
@@ -640,7 +641,7 @@ def _trends(samples: Sequence[_Sample]) -> dict[str, Any] | None:
             if len(_artists(months[key])) >= MIN_TREND_ARTISTS
         ],
         "tags": [],
-        "templates": _templates(samples),
+        **_edit_radar(samples, center),
     }
     parts = [_by_artist(part) for part in (recent, earlier)]
     if min(len(part) for part in parts) < MIN_TREND_ARTISTS:
@@ -674,21 +675,49 @@ def _trends(samples: Sequence[_Sample]) -> dict[str, Any] | None:
     return result
 
 
-def _templates(samples: Iterable[_Sample]) -> list[dict[str, Any]]:
-    """Return songs that several artists made an edit of."""
-    users: dict[str, set[str]] = defaultdict(set)
-    names: dict[str, Counter[str]] = defaultdict(Counter)
+def _letters(text: str) -> str:
+    """Return a text without case, accents, spaces and punctuation."""
+    parts = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(char for char in parts if char.isalnum()) or text.casefold()
+
+
+def song_key(song: str) -> str:
+    """Return what makes two spellings of ``Artist - Song`` equal."""
+    parts = [_letters(part) for part in song.split(" - ")]
+    # Some write the song first.
+    return "|".join(sorted(parts))
+
+
+def _edit_radar(samples: Sequence[_Sample], center: float) -> dict[str, Any]:
+    """Return songs and artists that several others made edits of."""
+    songs: dict[str, list[_Sample]] = defaultdict(list)
+    artists: dict[str, list[_Sample]] = defaultdict(list)
     for sample in samples:
         if sample.template:
-            key = sample.template.casefold()
-            users[key].add(sample.artist)
-            names[key][sample.template] += 1
-    rows = [
-        {"song": names[key].most_common(1)[0][0], "artists": len(artists)}
-        for key, artists in users.items()
-        if len(artists) >= MIN_TEMPLATE_ARTISTS
-    ]
-    return sorted(rows, key=lambda row: -row["artists"])[:MAX_TEMPLATES]
+            songs[song_key(sample.template)].append(sample)
+            artists[_letters(sample.template.split(" - ")[0])].append(sample)
+
+    def rows(
+        groups: dict[str, list[_Sample]], name: Callable[[str], str]
+    ) -> list[dict[str, Any]]:
+        found = [
+            {
+                "song": Counter(name(s.template or "") for s in group).most_common(1)[
+                    0
+                ][0],
+                "recent": sum(s.age <= RECENT_DAYS for s in group),
+                **_performance(group, center),
+            }
+            for group in groups.values()
+            if len(_artists(group)) >= MIN_TEMPLATE_ARTISTS
+        ]
+        found.sort(key=lambda row: (-row["artists"], -row["recent"], row["song"]))
+        return found[:MAX_TEMPLATES]
+
+    return {
+        "templates": rows(songs, str),
+        "originals": rows(artists, lambda song: song.split(" - ")[0]),
+    }
 
 
 def _combos(
@@ -751,7 +780,7 @@ def evaluate(
     report["bpm_missing"] = _performance([s for s in samples if not s.has_bpm], center)
     report["tags"] = _tag_rows(samples, center)
     report["peers"] = _peers(samples, center)
-    report["trends"] = _trends(samples)
+    report["trends"] = _trends(samples, center)
     report["kinds"] = {
         EDIT: _kind([s for s in samples if s.edit], report["tags"]),
         ORIGINAL: _kind([s for s in samples if not s.edit], report["tags"]),

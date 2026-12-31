@@ -217,6 +217,14 @@ class RadarClient:
             max_pages=1,
         )
 
+    async def async_get_playlist(self, playlist_urn: str) -> FoundPlaylist:
+        """Fetch a playlist without its tracks."""
+        return FoundPlaylist.from_api(
+            await self._async_get(
+                (BASE_URL / "playlists" / playlist_urn).with_query(show_tracks="false")
+            )
+        )
+
     async def async_search_playlists(self, term: str) -> Listing[FoundPlaylist]:
         """Search playlists by words, without their tracks."""
         return await self._async_get_playlists(

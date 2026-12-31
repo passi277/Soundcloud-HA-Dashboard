@@ -86,6 +86,9 @@
       },
       "weekly_review": {
         "default": "mdi:calendar-week"
+      },
+      "played": {
+        "default": "mdi:playlist-music"
       }
     },
     "switch": {

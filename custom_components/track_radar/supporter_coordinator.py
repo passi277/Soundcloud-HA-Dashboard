@@ -448,6 +448,16 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
                 ),
             )
 
+    def reposters(self, track_urn: str) -> set[str]:
+        """Return who reposted an upload, as far as the list was read."""
+        listing = self._accounts.get((track_urn, REPOSTS))
+        return {account.urn for account in listing.items} if listing else set()
+
+    @property
+    def comments(self) -> dict[str, tuple[CommentMark, ...]]:
+        """Return the comments below the own uploads, without their text."""
+        return {urn: listing.items for urn, listing in self._comments.items()}
+
     def everyone(self) -> dict[str, Person]:
         """Return all accounts that are known right now, by their URN."""
         return {

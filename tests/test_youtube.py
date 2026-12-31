@@ -243,6 +243,9 @@ async def test_finds_and_stores(hass, hass_storage, session, entry, tube):
     assert rows["com"]["tracks"][0]["at"] == 2720
     assert rows["com"]["tracks"][0]["comment"] == "t1.0"
     assert not rows["far"]["sure"]
+    # All of it is told once, and stays told.
+    told = set(hass_storage[f"{DOMAIN}.{entry.entry_id}.youtube"]["data"]["told"])
+    assert {key.split("|")[0][-3:] for key in told} == {"up1", "com", "far"}
     stored = json.dumps(hass_storage[f"{DOMAIN}.{entry.entry_id}.youtube"])
     for private in ("Invented", "secret", "Track ID", KEY):
         assert private not in stored

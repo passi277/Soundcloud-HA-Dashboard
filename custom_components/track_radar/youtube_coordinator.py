@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
-import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
@@ -15,6 +14,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import ApiError, AuthError, NotFoundError, RateLimitedError
+from .api.questions import asks_for_track
 from .api.youtube import (
     CommentsDisabledError,
     Video,
@@ -31,7 +31,7 @@ from .const import (
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .genres import GENRES
 from .played import COMMENT, TRACKLIST, Matcher, Mention, find_clock
-from .played_coordinator import PlayedCoordinator, async_read_each
+from .played_coordinator import PlayedCoordinator, async_read_each, async_report
 from .progress import Progress, tracked
 from .scene import SceneSettings, parse_time
 from .youtube_log import YouTubeLog
@@ -45,11 +45,6 @@ MAX_EDITS = 8
 # How people ask for a track, and how many of them are followed up in a run.
 QUESTIONS = ("track id", "id")
 MAX_THREADS = 200
-_ASKS = re.compile(
-    r"\bids?\b|\btrack\s*-?\s*(id|list|name)|\b(what|which|name|welche[rs]?|wie)\b"
-    r".*\b(track|song|tune|lied)\b",
-    re.IGNORECASE,
-)
 MAX_NAME_SEARCHES = 15
 MAX_CHANNELS = 200
 MAX_UPLOAD_PAGES = 10
@@ -236,7 +231,7 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             if (
                 self._threads_left <= 0
                 or thread.complete
-                or not _ASKS.search(thread.text)
+                or not asks_for_track(thread.text)
                 or self.log.threads.get(thread.id, [None])[0] == thread.replies
             ):
                 continue
@@ -354,22 +349,26 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             log.confirm(
                 await self._client.async_existing_comments(sorted(comments)), today
             )
-        rows = [
-            row for key in log.hits if (row := self._row(found[key], log.hits[key]))
-        ]
+        shown = [(key, self._own_hits(found[key], log.hits[key])) for key in log.hits]
+        # The state is stored right after this.
+        if new := log.tell(shown):
+            async_report(self.hass, self.config_entry, new)
+        rows = [self._row(found[key], hits) for key, hits in shown if hits]
         rows.sort(key=lambda row: row["created"] or "", reverse=True)
         return sorted(rows, key=lambda row: not row["sure"])
 
-    def _row(self, video: Video, hits: list[dict[str, Any]]) -> dict[str, Any] | None:
+    def _own_hits(
+        self, video: Video, hits: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         own = self._counters.data.tracks
         plays_live = self._matcher.names_artist(video.title)
-        tracks = [
+        return [
             hit
             for hit in hits
             if hit["track"] in own or (hit["track"] is None and not plays_live)
         ]
-        if not tracks:
-            return None
+
+    def _row(self, video: Video, tracks: list[dict[str, Any]]) -> dict[str, Any]:
         published = parse_time(video.published)
         return {
             "title": video.title,

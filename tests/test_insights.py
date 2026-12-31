@@ -24,6 +24,7 @@ from custom_components.track_radar.scene import (
     SceneSettings,
     edit_template,
     evaluate,
+    song_key,
 )
 from custom_components.track_radar.tag_advice import combo_table
 from custom_components.track_radar.tag_history import NO_BASELINE, WAITING, TagHistory
@@ -196,7 +197,19 @@ def test_trends():
     assert [m["artists"] for m in trends["months"]] == [40, 40]
     # Half the tempo is shown as the full one.
     assert trends["months"][0]["bpm"]["value"] == 160
-    assert trends["templates"] == [{"song": "Demo Act - Demo Song", "artists": 4}]
+    (row,) = trends["templates"]
+    assert (row["song"], row["artists"], row["recent"], row["status"]) == (
+        "Demo Act - Demo Song",
+        4,
+        2,
+        "too_little_data",
+    )
+    assert [row["song"] for row in trends["originals"]] == ["Demo Act"]
+
+
+def test_song_key():
+    assert song_key("Demo Act - Demo Song") == song_key("démo song - DEMO'ACT")
+    assert song_key("Demo Act - Demo Song") != song_key("Demo Act - Other")
 
 
 NOW = datetime(2026, 12, 1, 12, tzinfo=UTC)

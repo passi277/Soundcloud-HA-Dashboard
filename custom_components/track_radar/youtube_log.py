@@ -45,6 +45,7 @@ class YouTubeLog(Hits):
         """Return the state to store."""
         return {
             "hits": self.hits,
+            "told": sorted(self.told),
             "fresh": self.fresh,
             "videos": self.videos,
             "channels": self.channels,

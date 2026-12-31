@@ -65,6 +65,7 @@ class Submission:
     paid: bool
     # Unknown when there was nothing to read, then the profile names a genre.
     fit: float | None
+    urn: str | None = None
 
     def as_row(self) -> dict[str, Any]:
         """Describe the account for the page."""

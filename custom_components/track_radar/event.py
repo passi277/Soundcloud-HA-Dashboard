@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.start import async_at_started
@@ -19,7 +20,9 @@ from .const import (
     EVENT_MILESTONE,
     EVENT_NEW_NUMBERS,
     EVENT_NEW_SUPPORTERS,
+    EVENT_PLAYED,
     EVENT_WEEKLY,
+    SIGNAL_PLAYED,
 )
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .news import News
@@ -46,6 +49,7 @@ async def async_setup_entry(
             NewNumbersEvent(data.counters, urn),
             MilestoneEvent(data.counters, urn),
             WeeklyReviewEvent(data.counters, urn),
+            PlayedEvent(data.counters, urn),
         ]
     )
 
@@ -106,6 +110,7 @@ class CountersEvent(CoordinatorEntity[CountersCoordinator], EventEntity):
 
         @callback
         def report(_: datetime) -> None:
+            self._report_start()
             if self._fire():
                 self.async_write_ha_state()
 
@@ -122,6 +127,10 @@ class CountersEvent(CoordinatorEntity[CountersCoordinator], EventEntity):
         super()._handle_coordinator_update()
         if self._fire():
             self.async_write_ha_state()
+
+    @callback
+    def _report_start(self) -> None:
+        """Note that automations are ready now."""
 
     @callback
     def _fire(self) -> bool:
@@ -254,4 +263,52 @@ class WeeklyReviewEvent(CountersEvent):
             "tip_title": tip["title"] if tip else None,
             "tip_join": tip["join"] if tip else None,
             "tip_add": tip["add"] if tip else [],
+        }
+
+
+class PlayedEvent(CountersEvent):
+    """Fires when own tracks were found in the sets of others.
+
+    It says which own tracks, but never who played them.
+    """
+
+    _event = EVENT_PLAYED
+    _unrecorded_attributes = frozenset({"titles"})
+
+    def __init__(self, coordinator: CountersCoordinator, urn: str) -> None:
+        """Initialize the event."""
+        super().__init__(coordinator, urn)
+        self._waiting: list[dict[str, Any]] = []
+        self._ready = False
+
+    async def async_added_to_hass(self) -> None:
+        """Listen to the searches."""
+
+        @callback
+        def found(new: list[dict[str, Any]]) -> None:
+            self._waiting += new
+            if self._ready and self._fire():
+                self.async_write_ha_state()
+
+        entry_id = self.coordinator.config_entry.entry_id
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, f"{SIGNAL_PLAYED}_{entry_id}", found)
+        )
+        await super().async_added_to_hass()
+
+    @callback
+    def _report_start(self) -> None:
+        self._ready = True
+
+    def _find(self) -> dict[str, Any] | None:
+        if not self._ready or not self._waiting:
+            return None
+        new, self._waiting = self._waiting, []
+        own = self.coordinator.data.tracks
+        sure = [row for row in new if row["sure"]]
+        titles = [own[row["track"]].title for row in sure or new if row["track"] in own]
+        return {
+            "count": len(new),
+            "sure": len(sure),
+            "titles": list(dict.fromkeys(titles)),
         }

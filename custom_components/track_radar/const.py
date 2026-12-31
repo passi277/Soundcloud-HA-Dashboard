@@ -37,6 +37,8 @@ EVENT_NEW_SUPPORTERS: Final = "new_supporters"
 EVENT_NEW_NUMBERS: Final = "new_numbers"
 EVENT_MILESTONE: Final = "release_milestone"
 EVENT_WEEKLY: Final = "weekly_review"
+EVENT_PLAYED: Final = "played"
+SIGNAL_PLAYED: Final = "track_radar_played"
 
 # Scene
 MODEL_TRACK: Final = "Track"

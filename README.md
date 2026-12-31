@@ -248,8 +248,11 @@ Zeitpunkt des Uploads.
   nichts verzerrt. Gemeldet wird nur, was mehr als 3 Standardfehler abweicht. `months`
   nennt je Kalendermonat Tracks, Artists, BPM und Anteil der Edits. Der erste und letzte
   Monat sind meist angeschnitten. Die letzten 14 Tage fehlen immer.
-- **Edit-Vorlagen** (`templates`): Songs, zu denen mindestens 3 Artists einen Edit
-  hochgeladen haben. Erkannt wird nur die Form „Artist - Song (… Edit)“, also nicht alles.
+- **Edit-Radar** (`templates`): Songs, zu denen mindestens 3 Artists einen Edit
+  hochgeladen haben, und auf der Seite auch die Artists der Originale. Dazu die Zahl der
+  neuen Edits und wie sie laufen, bezogen auf Alter und Größe der Accounts. Ein Ergebnis
+  gibt es erst ab 15 Edits von 8 Artists, sonst „zu wenig Daten“. Erkannt werden nur Titel
+  der Form „Artist - Song (Name Edit)“.
 - **Tag-Kombinationen:** Paare, die besser laufen als jedes der beiden Tags allein. Weil
   tausende Paare geprüft werden, gilt ein viel strengerer Bereich (99,9 %).
 
@@ -331,6 +334,11 @@ bekannt.
   Tracklist und ohne passenden Kommentar bleiben unsichtbar.
 - Gespeichert werden nur Kennungen, Datum und Fundstelle, keine Namen und Texte.
 
+Neue Treffer meldet die Ereignis-Entität „Gespielt“ (`count`, `sure`, `titles`), jeden nur
+einmal und ohne den Namen des Accounts. Treffer von vor dem Update werden nicht
+nachgemeldet. Blueprint für die Push-Nachricht:
+[`played.yaml`](blueprints/automation/track_radar/played.yaml).
+
 ### YouTube
 
 Mit einem kostenlosen API-Schlüssel sucht Track Radar einmal am Tag auch auf YouTube.
@@ -351,6 +359,30 @@ Die Anleitung steht in [YOUTUBE.md](YOUTUBE.md).
 - YouTube verlangt, gespeicherte Daten nach 30 Tagen zu löschen oder neu abzurufen. Track
   Radar fragt Treffer jeden Tag neu ab. Sie bleiben also, solange es Video und Kommentar
   gibt. Lassen sie sich 29 Tage lang nicht bestätigen, werden sie gelöscht.
+
+## Meine Einsendungen
+
+Bei „Einsenden“ und „Playlists“ merkt sich der Knopf „Eingeschickt“, welcher Track wann an
+wen ging. Verschickt wird dabei nichts. Einmal am Tag, 90 Tage lang, sieht die Integration
+nach, ob der Track in einer der 8 zuletzt geänderten Playlists des Accounts steht oder ob
+der Account ihn repostet hat. Was am Tag des Einsendens schon da war, zählt nicht als Erfolg. Bei einem
+älteren Datum lässt sich das nicht mehr unterscheiden.
+Danach stehen dort die Plays pro Tag aus bis zu 14 Tagen davor und danach, zum Vergleich
+die anderen Uploads. Zusammenhang, keine Ursache. Höchstens 100 Einträge, jeder ein Jahr.
+
+## Zu tun
+
+Im Überblick unter „Zu tun“ stehen:
+
+- Fragen nach einem Track unter eigenen Uploads aus den letzten 180 Tagen. Beantwortet ist
+  eine Frage, wenn an derselben Stelle später ein eigener Kommentar steht. Erkannt werden
+  deutsche und englische Fragen.
+- Accounts, die einen eigenen Track sicher gespielt haben
+- Uploads mit falschen oder fehlenden Tags
+- passende Playlists, in denen noch nichts von dir ist
+
+Der Haken blendet einen Punkt für 180 Tage aus. Die Integration antwortet und schreibt
+niemandem.
 
 ## Einstellungen
 

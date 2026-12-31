@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .exceptions import ApiError
+from .questions import asks_for_track
 from .tags import parse_tag_list
 
 
@@ -278,6 +279,9 @@ class CommentMark:
     # None for a comment on the whole track.
     position_ms: int | None
     urn: str | None = None
+    created_at: str | None = None
+    # Whether it asks for a track, which is all that is kept of the text.
+    asks: bool = False
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> CommentMark:
@@ -286,6 +290,8 @@ class CommentMark:
             user_urn=_required(data, "user_urn"),
             position_ms=comment_position(data),
             urn=_text(data.get("urn")),
+            created_at=_text(data.get("created_at")),
+            asks=asks_for_track(_text(data.get("body")) or ""),
         )
 
 

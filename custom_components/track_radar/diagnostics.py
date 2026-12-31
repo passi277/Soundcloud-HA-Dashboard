@@ -42,6 +42,14 @@ async def async_get_config_entry_diagnostics(
             "last_update_success": submissions.last_update_success,
             "found": None if submissions.data is None else len(submissions.data),
         },
+        "outbox": {
+            "last_update_success": entry.runtime_data.outbox.last_update_success,
+            "sent": len(entry.runtime_data.outbox.box.sent),
+            "found": sum(
+                row["found"] is not None and not row["before"]
+                for row in entry.runtime_data.outbox.box.sent
+            ),
+        },
         "played": {
             "last_update_success": played.last_update_success,
             "found": None if played.data is None else len(played.data),

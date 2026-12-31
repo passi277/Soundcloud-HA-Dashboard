@@ -34,6 +34,7 @@ class PlaylistMatch:
     # Others are only of interest because an own upload is in them.
     suits: bool
     owner_urn: str | None = None
+    urn: str | None = None
 
     def as_row(self) -> dict[str, Any]:
         """Describe the playlist for a table."""
@@ -99,4 +100,5 @@ def judge(
         complete=complete,
         suits=suits,
         owner_urn=playlist.owner_urn,
+        urn=playlist.urn,
     )

@@ -24,9 +24,11 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, LOGGER
 from .counter_log import COUNTERS
 from .genres import BY_KEY, GENRES, base_genre, is_genre_tag
+from .outbox import CHECK_PERIOD, PLAYLIST, REPOST, effect
 from .progress import describe
-from .scene import DIFFERENT, EDIT, ORIGINAL, SET, niches
+from .scene import DIFFERENT, EDIT, ORIGINAL, SET, edit_template, niches, song_key
 from .tag_advice import advise, combo_table, plan_tags, style_choices, tag_table
+from .todo import collect, open_questions
 
 if TYPE_CHECKING:
     from .api import Track
@@ -51,6 +53,9 @@ async def async_setup_page(hass: HomeAssistant) -> None:
     )
     websocket_api.async_register_command(hass, ws_page)
     websocket_api.async_register_command(hass, ws_progress)
+    websocket_api.async_register_command(hass, ws_sent)
+    websocket_api.async_register_command(hass, ws_unsent)
+    websocket_api.async_register_command(hass, ws_done)
     websocket_api.async_register_command(hass, ws_plan)
     websocket_api.async_register_command(hass, ws_kind)
     websocket_api.async_register_command(hass, ws_genres)
@@ -259,6 +264,141 @@ async def ws_genres(
     )
 
 
+def _uploads(entry: TrackRadarConfigEntry) -> dict[str, Track]:
+    counters = entry.runtime_data.counters.data
+    return {**counters.tracks, **counters.sets}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/sent",
+        vol.Required("track"): str,
+        vol.Required("target"): vol.All(
+            str, vol.Match(r"^soundcloud:(users|playlists):\d+$")
+        ),
+        vol.Required("day"): vol.All(str, vol.Datetime("%Y-%m-%d")),
+        vol.Optional("paid", default=False): bool,
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_sent(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Note that the user sent a track to somebody. This sends nothing."""
+    entry = _wanted(hass, msg)
+    if entry is None or msg["track"] not in _uploads(entry):
+        connection.send_error(msg["id"], "not_found", "Unknown upload")
+        return
+    day, today = date.fromisoformat(msg["day"]), dt_util.now().date()
+    if not timedelta(0) <= today - day <= CHECK_PERIOD:
+        connection.send_error(msg["id"], "invalid_day", "Day out of range")
+        return
+    data = entry.runtime_data
+    if not data.outbox.box.add(msg["track"], msg["target"], day, msg["paid"]):
+        connection.send_error(msg["id"], "full", "Too many entries")
+        return
+    await data.outbox.async_save()
+    connection.send_result(msg["id"])
+    # The first look shows what is there already.
+    entry.async_create_background_task(
+        hass, data.outbox.async_request_refresh(), "track_radar outbox"
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/unsent",
+        vol.Required("row"): str,
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_unsent(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Forget an entry of the list."""
+    if (entry := _wanted(hass, msg)) is None:
+        connection.send_error(msg["id"], "not_loaded", "Track Radar is not loaded")
+        return
+    outbox = entry.runtime_data.outbox
+    outbox.box.remove(msg["row"])
+    await outbox.async_save()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/done",
+        vol.Required("key"): vol.All(str, vol.Match(r"^[0-9a-f]{20}$")),
+        vol.Optional("entry_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_done(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember that something on the list of things to do is done."""
+    if (entry := _wanted(hass, msg)) is None:
+        connection.send_error(msg["id"], "not_loaded", "Track Radar is not loaded")
+        return
+    outbox = entry.runtime_data.outbox
+    outbox.box.done[msg["key"]] = dt_util.now().date().isoformat()
+    await outbox.async_save()
+    connection.send_result(msg["id"])
+
+
+def _outbox(
+    entry: TrackRadarConfigEntry, dates: list[str], uploads: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Describe what was sent, the latest first."""
+    data = entry.runtime_data
+    today = dt_util.now().date()
+    names = {
+        **{
+            item.urn: {"name": item.name, "url": item.url}
+            for item in data.submissions.data or ()
+        },
+        **{
+            item.urn: {"name": item.title, "url": item.url}
+            for item in (*(data.playlists.data or ()), *data.playlists.also_in)
+        },
+        **data.outbox.data,
+    }
+    plays = {item["id"]: item["series"]["plays"] for item in uploads}
+    rows = []
+    for row in sorted(data.outbox.box.sent, key=lambda row: row["day"], reverse=True):
+        state = data.outbox.box.state(row, today)
+        others = [v for urn, v in plays.items() if urn != row["track"]]
+        rows.append(
+            {
+                "id": row["id"],
+                "track": row["track"],
+                "target": row["target"],
+                "day": row["day"],
+                "paid": row["paid"],
+                "state": state,
+                "found": row["found"],
+                "name": names.get(row["target"], {}).get("name"),
+                "url": names.get(row["target"], {}).get("url"),
+                "where": names.get(row["where"]),
+                "effect": effect(dates, plays[row["track"]], others, row["found"])
+                if state in (PLAYLIST, REPOST) and row["track"] in plays
+                else None,
+            }
+        )
+    return rows
+
+
 async def _async_history(
     hass: HomeAssistant,
     current: dict[str, int | None],
@@ -322,6 +462,7 @@ def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
     if not report:
         return {"tags": None, "scene": None}
     niche = {row["key"] for row in niches(report)}
+    mine = {song_key(song) for track in tracks if (song := edit_template(track.title))}
     trends = report["trends"] or {}
     peers = report["peers"]
 
@@ -356,7 +497,11 @@ def _scene(report: dict[str, Any] | None, tracks: list[Any]) -> dict[str, Any]:
         "months": [
             row | {"bpm": row["bpm"]["value"]} for row in trends.get("months", [])
         ],
-        "templates": trends.get("templates", []),
+        "templates": [
+            row | {"mine": song_key(row["song"]) in mine}
+            for row in trends.get("templates", [])
+        ],
+        "originals": trends.get("originals", []),
         "peers": {
             "artists": peers["artists"],
             "top_artists": peers["top_artists"],
@@ -537,7 +682,12 @@ async def async_page_data(
         if data.playlists.data is None
         else [
             match.as_row()
-            | {"own": match.own, "complete": match.complete, "suits": match.suits}
+            | {
+                "urn": match.urn,
+                "own": match.own,
+                "complete": match.complete,
+                "suits": match.suits,
+            }
             for match in (*data.playlists.data, *data.playlists.also_in)
         ],
         "progress": _progress(entry),
@@ -550,7 +700,9 @@ async def async_page_data(
         "youtube": data.youtube.as_page() if data.youtube else None,
         "submissions": None
         if data.submissions.data is None
-        else [account.as_row() for account in data.submissions.data],
+        else [
+            account.as_row() | {"urn": account.urn} for account in data.submissions.data
+        ],
         **_scene(report, tracks),
         "genre_names": {genre.key: genre.name for genre in GENRES},
         "base_genre": base_genre(data.scene.settings.terms),
@@ -567,4 +719,10 @@ async def async_page_data(
         }
         if supporters.known_followers is not None:
             result["followers_read"] = supporters.followers_read
+    result["outbox"] = _outbox(entry, dates, [*result["tracks"], *result["sets"]])
+    result["todo"] = collect(
+        result,
+        open_questions(data.supporters.comments, profile.urn, now),
+        data.outbox.box.done,
+    )
     return result

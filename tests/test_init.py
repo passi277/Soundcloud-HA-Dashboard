@@ -60,8 +60,8 @@ async def test_sensors(hass, session, entry):
 
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, entry.entry_id)
-    assert len(entries) == 5 + 7 + 7 + 2 * 6 + 3 * 8 + 5
-    assert sum(e.disabled_by is None for e in entries) == 5 + 7 + 7 + 2 * 2 + 3 * 8 + 5
+    assert len(entries) == 6 + 7 + 7 + 2 * 6 + 3 * 8 + 5
+    assert sum(e.disabled_by is None for e in entries) == 6 + 7 + 7 + 2 * 2 + 3 * 8 + 5
     # A set has nothing but its genres.
     assert device(hass, entry, 3).model == "DJ set"
     assert not [e for e in entries if e.domain == "sensor" and ":3_" in e.unique_id]

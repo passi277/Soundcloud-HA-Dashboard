@@ -24,6 +24,7 @@ from .const import (
 )
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
 from .kinds import TrackKinds
+from .outbox_coordinator import OutboxCoordinator
 from .page import async_hide_panel, async_setup_page, async_show_panel
 from .played_coordinator import PlayedCoordinator
 from .playlist_coordinator import PlaylistsCoordinator
@@ -49,6 +50,7 @@ STORES = (
     "week",
     "played",
     "youtube",
+    "outbox",
 )
 PLATFORMS = [Platform.EVENT, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -128,6 +130,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         hass, entry, client, counters, scene.settings, scene.genre_settings
     )
     submissions = SubmissionsCoordinator(hass, entry, client, counters, playlists)
+    outbox_store = _store(hass, entry.entry_id, "outbox")
+    outbox = OutboxCoordinator(
+        hass,
+        entry,
+        client,
+        counters,
+        supporters,
+        outbox_store,
+        await outbox_store.async_load(),
+    )
     kinds_store = _store(hass, entry.entry_id, "kinds")
     kinds = TrackKinds(kinds_store, await kinds_store.async_load())
     week_store = _store(hass, entry.entry_id, "week")
@@ -144,6 +156,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         kinds,
         week,
         week_store,
+        outbox,
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -185,6 +198,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     # They have no entity, and without a listener they would not run again.
     entry.async_on_unload(played.async_add_listener(lambda: None))
     entry.async_on_unload(scene.async_add_listener(played.async_scene_read))
+    entry.async_on_unload(outbox.async_add_listener(lambda: None))
+    if outbox.box.sent:
+        load("outbox", outbox)
     # The sets of the supporters are looked at first.
     load("supporters", supporters, played)
     await async_restart_youtube(hass, entry)

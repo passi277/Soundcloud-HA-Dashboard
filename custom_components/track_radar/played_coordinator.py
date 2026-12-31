@@ -8,6 +8,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -20,7 +21,7 @@ from .api import (
     RadarClient,
     RateLimitedError,
 )
-from .const import DOMAIN, LOGGER
+from .const import DOMAIN, LOGGER, SIGNAL_PLAYED
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .played import COMMENT, Matcher, Mention, PlayedLog
 from .progress import Progress, tracked
@@ -65,6 +66,14 @@ async def async_read_each[T](
             yield earlier, ()
         failed.clear()
         yield key, items
+
+
+@callback
+def async_report(
+    hass: HomeAssistant, entry: TrackRadarConfigEntry, new: list[dict[str, Any]]
+) -> None:
+    """Tell the event entity about own tracks that were found."""
+    async_dispatcher_send(hass, f"{SIGNAL_PLAYED}_{entry.entry_id}", new)
 
 
 class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
@@ -254,6 +263,7 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             await self._async_save()
         own = self._counters.data.tracks
         rows = []
+        shown = []
         for urn, item in found.items():
             tracks = [
                 row
@@ -263,6 +273,7 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             ]
             if not tracks:
                 continue
+            shown.append((urn, tracks))
             created = parse_time(item.created_at)
             rows.append(
                 {
@@ -287,6 +298,9 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
                     ],
                 }
             )
+        if new := self.log.tell(shown):
+            await self._async_save()
+            async_report(self.hass, self.config_entry, new)
         rows.sort(key=lambda row: row["created"] or "", reverse=True)
         return sorted(rows, key=lambda row: not row["sure"])
 

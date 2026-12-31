@@ -452,6 +452,25 @@
             "name": "Add"
           }
         }
+      },
+      "played": {
+        "name": "Played",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "played": "New finds"
+            }
+          },
+          "count": {
+            "name": "New finds"
+          },
+          "sure": {
+            "name": "Of those certain"
+          },
+          "titles": {
+            "name": "Own tracks"
+          }
+        }
       }
     },
     "switch": {

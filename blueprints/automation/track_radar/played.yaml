@@ -1,0 +1,72 @@
+blueprint:
+  name: "Track Radar: Gespielt"
+  description: >-
+    Schickt eine Push-Nachricht, wenn einer deiner Tracks in einem fremden Set auf
+    SoundCloud oder YouTube gefunden wurde. Genannt werden nur deine eigenen Titel.
+    Wer dich gespielt hat, steht auf der Auswertungsseite.
+  domain: automation
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    played_event:
+      name: Ereignis
+      description: Die Ereignis-Entität „Gespielt“ von Track Radar.
+      selector:
+        entity:
+          filter:
+            - integration: track_radar
+              domain: event
+    notify_device:
+      name: Handy
+      description: Ein Gerät mit der Home-Assistant-App.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    uncertain:
+      name: Auch unsichere Treffer melden
+      default: false
+      selector:
+        boolean:
+    dashboard_path:
+      name: Seite beim Antippen
+      default: /track-radar#/reach/played
+      selector:
+        text:
+
+mode: queued
+
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: !input played_event
+    options:
+      event_type: played
+
+variables:
+  played_event: !input played_event
+  uncertain: !input uncertain
+  dashboard_path: !input dashboard_path
+  count: "{{ state_attr(played_event, 'count') | int(0) }}"
+  sure: "{{ state_attr(played_event, 'sure') | int(0) }}"
+  titles: "{{ state_attr(played_event, 'titles') or [] }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ sure > 0 or uncertain }}"
+
+actions:
+  - alias: Push-Nachricht senden
+    domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: Du wurdest gespielt
+    message: >-
+      {% set number = sure if sure > 0 else count %}
+      {{ number }} {{ 'neuer' if number == 1 else 'neue' }}
+      {{ ('sicherer' if number == 1 else 'sichere') if sure > 0
+         else ('unsicherer' if number == 1 else 'unsichere') }}
+      Treffer{{ ': ' ~ titles | join(', ') if titles }}
+    data:
+      url: "{{ dashboard_path }}"
+      clickAction: "{{ dashboard_path }}"

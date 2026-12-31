@@ -225,6 +225,12 @@ class Hits:
     def __init__(self, state: Mapping[str, Any]) -> None:
         """Load the state of an earlier run."""
         self.hits: dict[str, list[dict[str, Any]]] = dict(state.get("hits", {}))
+        # What was reported. Hits of an older version are not news any more.
+        self.told: set[str] = set(
+            state["told"]
+            if "told" in state
+            else (_told(urn, row) for urn, rows in self.hits.items() for row in rows)
+        )
 
     def add(
         self,
@@ -259,6 +265,24 @@ class Hits:
         self.hits[urn] = list(rows.values())
         return True
 
+    def tell(
+        self, shown: Iterable[tuple[str, Iterable[Mapping[str, Any]]]]
+    ) -> list[dict[str, Any]]:
+        """Return what was not reported yet, and remember it as reported."""
+        self.told = {key for key in self.told if key.split("|")[0] in self.hits}
+        new = []
+        for urn, rows in shown:
+            for row in rows:
+                better = _told(urn, {**row, "sure": True})
+                if _told(urn, row) not in self.told and better not in self.told:
+                    self.told.add(_told(urn, row))
+                    new.append(dict(row))
+        return new
+
+
+def _told(urn: str, row: Mapping[str, Any]) -> str:
+    return f"{urn}|{row['track'] or ''}|{int(row['sure'])}"
+
 
 class PlayedLog(Hits):
     """Remember what was looked at and what was found, by URN and date only."""
@@ -282,6 +306,7 @@ class PlayedLog(Hits):
             "people": self.people,
             "waiting": self.waiting,
             "hits": self.hits,
+            "told": sorted(self.told),
             "last_run": self.last_run,
             "last_search": self.last_search,
         }

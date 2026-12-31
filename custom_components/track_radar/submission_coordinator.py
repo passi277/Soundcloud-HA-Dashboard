@@ -121,6 +121,7 @@ class SubmissionsCoordinator(DataUpdateCoordinator[list[Submission] | None]):
             result.append(
                 Submission(
                     name=account.username,
+                    urn=account.urn,
                     url=account.permalink_url,
                     followers=account.followers,
                     hints=find_hints(account.username, account.text),
