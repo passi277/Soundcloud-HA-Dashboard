@@ -20,6 +20,7 @@ async def async_get_config_entry_diagnostics(
     found = supporters.data
     scene = entry.runtime_data.scene
     playlists = entry.runtime_data.playlists
+    played = entry.runtime_data.played
     submissions = entry.runtime_data.submissions
     return {
         "last_update_success": coordinator.last_update_success,
@@ -39,6 +40,15 @@ async def async_get_config_entry_diagnostics(
         "submissions": {
             "last_update_success": submissions.last_update_success,
             "found": None if submissions.data is None else len(submissions.data),
+        },
+        "played": {
+            "last_update_success": played.last_update_success,
+            "found": None if played.data is None else len(played.data),
+            "sure": sum(row["sure"] for row in played.data or ()),
+            "sets_checked": len(played.log.checked),
+            "sets_waiting": len(played.log.waiting),
+            "accounts_checked": len(played.log.people),
+            "last_run": played.log.last_run,
         },
         "supporters": {
             "last_update_success": supporters.last_update_success,

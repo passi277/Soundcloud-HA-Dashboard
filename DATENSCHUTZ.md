@@ -24,8 +24,12 @@ Genres.
 | Stadt und Land aus den Profilen von Followern und Unterstützern, angezeigt nur als Summe ab 3 Personen | nur im Arbeitsspeicher | wie oben |
 | Gefundene Playlists: Titel, Kennung, Adresse, Zähler, Kennung des Accounts, dazu kurz deren Tracks | nur im Arbeitsspeicher | bis zum nächsten Suchlauf oder Neustart |
 | Accounts, die Tracks annehmen: Name, Kennung, Adresse, Followerzahl. Profiltext und Links werden nur beim Suchen nach Hinweisen gelesen und nicht aufgehoben | nur im Arbeitsspeicher | bis zum nächsten Suchlauf oder Neustart |
+| Sets anderer Accounts: Beschreibung und Kommentartext, nur um eigene Tracks darin zu finden. Wer kommentiert hat, wird nicht ausgewertet | nur im Arbeitsspeicher | während der Prüfung |
+| Geprüfte und vorgemerkte Sets sowie Accounts, deren Sets geprüft wurden: Kennung, Anzahl der Kommentare und Datum | lokal in Home Assistant | 90 Tage |
+| Sets, in denen eigene Tracks vorkommen: Kennung des Sets und des eigenen Tracks, Stelle und Art des Fundes | lokal in Home Assistant | bis das Set bei SoundCloud verschwindet oder die Integration entfernt wird |
+| Titel, Adresse, Zähler und Account dieser Sets | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Eigene Tracks: Tags, Tag-Änderungen und tägliche Plays | lokal in Home Assistant | 208 Tage, Änderungen 180 Tage |
-| Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
+| Kommentare unter eigenen Uploads: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
 | Für „Neu/Weg“: Kennungen der Accounts, die eigene Uploads liken, reposten oder kommentieren oder dem Profil folgen, dazu Kennung und Position der Kommentare, ohne Namen und Text | lokal in Home Assistant | solange der Eintrag bei SoundCloud besteht |
 | Neue und entfernte Likes, Reposts, Kommentare und Follower: dieselben Kennungen mit Datum | lokal in Home Assistant | 90 Tage (einstellbar) |
@@ -60,5 +64,5 @@ Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts und Kennungen, der letzte Abruf der eigenen Uploads, die Zähler der Sets und Releases, der Stand für den Wochenrückblick, die gewählten Track-Arten und Genres, die Szene-Auswertung und der Tag-Verlauf gelöscht.
+gemerkte Accounts und Kennungen, der letzte Abruf der eigenen Uploads, die Zähler der Sets und Releases, der Stand für den Wochenrückblick, die gewählten Track-Arten und Genres, die Szene-Auswertung, der Tag-Verlauf und die geprüften Sets gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

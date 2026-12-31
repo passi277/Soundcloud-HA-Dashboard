@@ -368,6 +368,8 @@ def serve(session, items):
     """Answer searches like the API, filtered by the requested period."""
 
     def answer(url):
+        if "created_at[from]" not in url.query:
+            return page()
         start, end = (
             datetime.strptime(url.query[f"created_at[{key}]"], "%Y-%m-%d %H:%M:%S")
             for key in ("from", "to")
@@ -384,7 +386,11 @@ def serve(session, items):
 
 
 def searches(session):
-    return session.count("/tracks")
+    """Count the searches for the scene, not those for the own name."""
+    return sum(
+        url.path == "/tracks" and "created_at[from]" in url.query
+        for url, _ in session.gets
+    )
 
 
 async def call(hass, entry, name, **kwargs):

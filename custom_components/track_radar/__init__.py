@@ -18,6 +18,7 @@ from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
 from .kinds import TrackKinds
 from .page import async_hide_panel, async_setup_page, async_show_panel
+from .played_coordinator import PlayedCoordinator
 from .playlist_coordinator import PlaylistsCoordinator
 from .restarts import StartGuard
 from .scene_coordinator import SceneCoordinator
@@ -38,6 +39,7 @@ STORES = (
     "counters",
     "starts",
     "week",
+    "played",
 )
 PLATFORMS = [Platform.EVENT, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -101,6 +103,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     scene = SceneCoordinator(
         hass, entry, client, counters, scene_store, await scene_store.async_load()
     )
+    played_store = _store(hass, entry.entry_id, "played")
+    played = PlayedCoordinator(
+        hass,
+        entry,
+        client,
+        counters,
+        supporters,
+        scene.settings,
+        played_store,
+        await played_store.async_load(),
+    )
+    scene.inspect = played.async_inspect
     playlists = PlaylistsCoordinator(
         hass, entry, client, counters, scene.settings, scene.genre_settings
     )
@@ -116,6 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         scene,
         playlists,
         submissions,
+        played,
         kinds,
         week,
         week_store,
@@ -150,7 +165,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         else:
             start()
 
-    load("supporters", supporters)
+    # They have no entity, and without a listener they would not run again.
+    entry.async_on_unload(played.async_add_listener(lambda: None))
+    entry.async_on_unload(scene.async_add_listener(played.async_scene_read))
+    # The sets of the supporters are looked at first.
+    load("supporters", supporters, played)
     if scene.enabled:
         if scene.due:
             load("scene", scene)

@@ -43,6 +43,7 @@ from .tag_history import TagHistory
 
 if TYPE_CHECKING:
     from .kinds import TrackKinds
+    from .played_coordinator import PlayedCoordinator
     from .playlist_coordinator import PlaylistsCoordinator
     from .scene_coordinator import SceneCoordinator
     from .submission_coordinator import SubmissionsCoordinator
@@ -64,6 +65,7 @@ class TrackRadarData:
     scene: SceneCoordinator
     playlists: PlaylistsCoordinator
     submissions: SubmissionsCoordinator
+    played: PlayedCoordinator
     kinds: TrackKinds
     week: WeekLog
     week_store: Store[dict[str, Any]]

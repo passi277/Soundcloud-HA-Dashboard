@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
 import time
 from typing import Any, Literal
@@ -17,13 +17,16 @@ from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
 from .models import (
     Account,
     CommentMark,
+    CommentText,
     FoundAccount,
     FoundPlaylist,
+    FoundSet,
     FoundTrack,
     Listing,
     Profile,
     Track,
     TrackPage,
+    comment_position,
 )
 
 BASE_URL = URL("https://api.soundcloud.com")
@@ -33,6 +36,8 @@ MAX_PAGES = 50
 MAX_SEARCH_PAGES = 5
 MAX_PLAYLIST_TRACK_PAGES = 10
 MAX_PLAYLIST_PAGES = 2
+MAX_COMMENT_PAGES = 3
+ALL_ACCESS = "playable,preview,blocked"
 MAX_REDIRECTS = 3
 MAX_ATTEMPTS = 4
 
@@ -269,6 +274,59 @@ class RadarClient:
                 complete = False
         return Listing(tuple(marks), complete)
 
+    async def async_get_comment_texts(self, track_urn: str) -> tuple[CommentText, ...]:
+        """Fetch what the comments on a track say, without who wrote them."""
+        items, _ = await self._async_get_all(
+            (BASE_URL / "tracks" / track_urn / "comments").with_query(
+                limit=str(PAGE_SIZE), linked_partitioning="true"
+            ),
+            max_pages=MAX_COMMENT_PAGES,
+        )
+        return tuple(
+            CommentText(body, comment_position(item))
+            for item in items
+            if isinstance(body := item.get("body"), str)
+        )
+
+    async def async_search_sets(
+        self, term: str, min_duration_ms: int
+    ) -> tuple[FoundSet, ...]:
+        """Search long uploads by words. Only the first page is read."""
+        return await self._async_get_sets(
+            (BASE_URL / "tracks").with_query(
+                {
+                    "q": term,
+                    "duration[from]": str(min_duration_ms),
+                    "access": ALL_ACCESS,
+                    "limit": str(PAGE_SIZE),
+                    "linked_partitioning": "true",
+                }
+            )
+        )
+
+    async def async_get_sets(self, user_urn: str) -> tuple[FoundSet, ...]:
+        """Fetch the latest uploads of an account with their descriptions."""
+        return await self._async_get_sets(
+            (BASE_URL / "users" / user_urn / "tracks").with_query(
+                access=ALL_ACCESS, limit=str(PAGE_SIZE), linked_partitioning="true"
+            )
+        )
+
+    async def async_look_up_sets(self, urns: Iterable[str]) -> tuple[FoundSet, ...]:
+        """Fetch uploads by their URN, at most one page of them."""
+        return await self._async_get_sets(
+            (BASE_URL / "tracks").with_query(
+                urns=",".join(urns),
+                access=ALL_ACCESS,
+                limit=str(PAGE_SIZE),
+                linked_partitioning="true",
+            )
+        )
+
+    async def _async_get_sets(self, url: URL) -> tuple[FoundSet, ...]:
+        items, _ = await self._async_get_all(url, max_pages=1)
+        return tuple(_sets(items))
+
     async def async_search_tracks(
         self,
         field: Literal["genres", "tags"],
@@ -276,10 +334,12 @@ class RadarClient:
         start: datetime,
         end: datetime,
         max_pages: int = MAX_SEARCH_PAGES,
+        inspect: Callable[[FoundSet], None] | None = None,
     ) -> Listing[FoundTrack]:
         """Search tracks by genre or tag that were uploaded in a period.
 
         The listing is incomplete when there were more results than were read.
+        Descriptions are not kept, so whoever needs them has to look at once.
         """
         items, complete = await self._async_get_all(
             (BASE_URL / "tracks").with_query(
@@ -294,6 +354,9 @@ class RadarClient:
             ),
             max_pages=max_pages,
         )
+        if inspect:
+            for upload in _sets(items):
+                inspect(upload)
         found: dict[str, FoundTrack] = {}
         for item in items:
             try:
@@ -435,6 +498,16 @@ class RadarClient:
             if delay > 0:
                 await self._sleep(delay)
             self._next_request = time.monotonic() + MIN_INTERVAL
+
+
+def _sets(items: Iterable[dict[str, Any]]) -> list[FoundSet]:
+    found = []
+    for item in items:
+        try:
+            found.append(FoundSet.from_api(item))
+        except ApiError:
+            continue
+    return found
 
 
 def _search_time(value: datetime) -> str:

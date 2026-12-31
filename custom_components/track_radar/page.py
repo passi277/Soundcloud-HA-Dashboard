@@ -504,6 +504,12 @@ async def async_page_data(
             | {"own": match.own, "complete": match.complete, "suits": match.suits}
             for match in (*data.playlists.data, *data.playlists.also_in)
         ],
+        "played": data.played.data,
+        "played_checked": {
+            "sets": len(data.played.log.checked),
+            "waiting": len(data.played.log.waiting),
+            "people": len(data.played.log.people),
+        },
         "submissions": None
         if data.submissions.data is None
         else [account.as_row() for account in data.submissions.data],

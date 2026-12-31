@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -13,7 +14,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import ApiError, AuthError, FoundTrack, RadarClient, RateLimitedError
+from .api import (
+    ApiError,
+    AuthError,
+    FoundSet,
+    FoundTrack,
+    RadarClient,
+    RateLimitedError,
+)
 from .const import (
     CONF_BPM_MAX,
     CONF_BPM_MIN,
@@ -102,6 +110,8 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         self._client = client
         self._counters = counters
         self._store = store
+        # Sees every upload that a scan finds.
+        self.inspect: Callable[[FoundSet], None] | None = None
         self.scanning = False
         self._again = False
         # Whether a scan is needed right after the start.
@@ -257,7 +267,12 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                             if isinstance(error, RateLimitedError):
                                 raise error
                             listing = await self._client.async_search_tracks(
-                                field, term, first, first + length, GENRE_PAGES
+                                field,
+                                term,
+                                first,
+                                first + length,
+                                GENRE_PAGES,
+                                self.inspect,
                             )
                         except AuthError:
                             raise
@@ -309,7 +324,7 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
                 if isinstance(error, RateLimitedError):
                     raise error
                 listing = await self._client.async_search_tracks(
-                    field, term, first, last
+                    field, term, first, last, inspect=self.inspect
                 )
             except AuthError:
                 raise

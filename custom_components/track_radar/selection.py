@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 import re
 
-from .api import Track
+from .api import FoundSet, Track
 
 
 def contains_word(text: str, word: str) -> bool:
@@ -14,7 +14,9 @@ def contains_word(text: str, word: str) -> bool:
     )
 
 
-def is_selected(track: Track, words: Iterable[str], max_minutes: float) -> bool:
+def is_selected(
+    track: Track | FoundSet, words: Iterable[str], max_minutes: float
+) -> bool:
     """Return whether an upload is a track and not a DJ set.
 
     Words match whole words only, so that "set" hits "DJ-Set" but not "Reset".

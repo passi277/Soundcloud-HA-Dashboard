@@ -20,6 +20,15 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def comment_position(data: dict[str, Any]) -> int | None:
+    """Return where a comment is, or None for one on the whole track."""
+    position = data.get("timestamp")
+    # The specification says string, its example shows a number.
+    if isinstance(position, str) and position.isdecimal():
+        position = int(position)
+    return _count(position)
+
+
 def _required(data: dict[str, Any], key: str) -> str:
     if (value := _text(data.get(key))) is None:
         raise ApiError(f"Response is missing the field '{key}'")
@@ -138,6 +147,7 @@ class Account:
     followers: int | None
     city: str | None = None
     country: str | None = None
+    tracks: int | None = None
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> Account:
@@ -149,6 +159,7 @@ class Account:
             followers=_count(data.get("followers_count")),
             city=_text(data.get("city")),
             country=_text(data.get("country")),
+            tracks=_count(data.get("track_count")),
         )
 
 
@@ -210,6 +221,56 @@ class FoundPlaylist:
 
 
 @dataclass(frozen=True, slots=True)
+class FoundSet:
+    """An upload of somebody else that may be a set. Kept in memory only."""
+
+    urn: str
+    title: str
+    permalink_url: str | None
+    created_at: str | None
+    duration_ms: int | None
+    plays: int | None
+    comments: int | None
+    artist_urn: str
+    artist: str
+    artist_url: str | None
+    artist_followers: int | None
+    # Only searched for the own tracks.
+    description: str = field(repr=False)
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> FoundSet:
+        """Build it from a track object."""
+        artist = data.get("user")
+        if not isinstance(artist, dict):
+            raise ApiError("Response is missing the field 'user'")
+        return cls(
+            urn=_required(data, "urn"),
+            title=_required(data, "title"),
+            permalink_url=_text(data.get("permalink_url")),
+            created_at=_text(data.get("created_at")),
+            duration_ms=_count(data.get("duration")),
+            plays=_count(data.get("playback_count"))
+            if data.get("reveal_stats") is not False
+            else None,
+            comments=_count(data.get("comment_count")),
+            artist_urn=_required(artist, "urn"),
+            artist=_text(artist.get("username")) or "",
+            artist_url=_text(artist.get("permalink_url")),
+            artist_followers=_count(artist.get("followers_count")),
+            description=_text(data.get("description")) or "",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CommentText:
+    """What a comment says and where, without who wrote it. Never kept."""
+
+    text: str = field(repr=False)
+    position_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class CommentMark:
     """Who commented at which position. The text is dropped on purpose."""
 
@@ -221,13 +282,9 @@ class CommentMark:
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> CommentMark:
         """Build a mark from a comment object."""
-        position = data.get("timestamp")
-        # The specification says string, its example shows a number.
-        if isinstance(position, str) and position.isdecimal():
-            position = int(position)
         return cls(
             user_urn=_required(data, "user_urn"),
-            position_ms=_count(position),
+            position_ms=comment_position(data),
             urn=_text(data.get("urn")),
         )
 

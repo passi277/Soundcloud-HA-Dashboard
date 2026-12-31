@@ -306,6 +306,26 @@ Direkt nach den Playlists sucht die Integration Accounts, die laut Profil Tracks
 - Die Liste ist nicht vollständig. Sie liegt nur im Arbeitsspeicher. Einschicken und
   anschreiben kann die Integration nichts.
 
+## Gespielt
+
+Unter Reichweite → Gespielt stehen Sets anderer Accounts, in deren Beschreibung
+(Tracklist) oder Kommentaren eigene Tracks vorkommen, mit der Stelle im Set, falls
+bekannt.
+
+- Eine Suche über alle Kommentare bietet die API nicht. Geprüft werden Sets von Accounts,
+  die eigene Tracks liken, reposten oder kommentieren oder dem Profil folgen, eine Suche
+  nach dem eigenen Namen und den Titeln sowie alle Sets, die der Szene-Radar findet.
+- Beschreibungen kommen dabei ohne weitere Anfrage mit. Kommentare kosten je Set eine bis
+  drei Anfragen, deshalb werden am Tag höchstens 60 Sets gelesen, zuerst die der
+  Unterstützer, dann die mit den meisten Kommentaren. Dazu kommen am Tag höchstens 30
+  Accounts und einmal in der Woche höchstens 15 Suchen.
+- Der Artistname stammt aus den eigenen Titeln (`Artist - Titel` oder `(Artist Edit)`).
+  „Sicher“ heißt, dass er in derselben Zeile nahe beim Titel steht. „Unsicher“ ist nur der
+  Name, oder ein Edit desselben Songs im selben Stil, bei dem niemand genannt ist.
+- Eine unbeantwortete Frage nach der Track-ID lässt sich nicht zuordnen. Sets ohne
+  Tracklist und ohne passenden Kommentar bleiben unsichtbar.
+- Gespeichert werden nur Kennungen, Datum und Fundstelle, keine Namen und Texte.
+
 ## Einstellungen
 
 | Einstellung | Standard |
