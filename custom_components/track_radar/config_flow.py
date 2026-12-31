@@ -10,6 +10,7 @@ from yarl import URL
 
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -67,6 +68,7 @@ from .const import (
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
 )
+from .youtube_coordinator import async_restart
 
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 _TEXT_LIST = TextSelector(TextSelectorConfig(multiple=True))
@@ -343,12 +345,22 @@ class TrackRadarOptionsFlow(OptionsFlowWithReload):
                     data[CONF_YOUTUBE_KEY] = key
                 elif remove:
                     data.pop(CONF_YOUTUBE_KEY, None)
-                if (
+                # A setting that was never saved has its default, a cleared one is
+                # missing in both.
+                others = options | {CONF_YOUTUBE_CHANNELS: []}
+                same = others in (
+                    {**entry.options, CONF_YOUTUBE_CHANNELS: []},
+                    {**DEFAULT_OPTIONS, **entry.options, CONF_YOUTUBE_CHANNELS: []},
+                )
+                if entry.state is ConfigEntryState.LOADED and same:
+                    # Only YouTube changed. A reload would interrupt the searches
+                    # at SoundCloud, and they may only start once an hour.
+                    if self.hass.config_entries.async_update_entry(
+                        entry, data=data, options=options
+                    ):
+                        await async_restart(self.hass, entry)
+                else:
                     self.hass.config_entries.async_update_entry(entry, data=data)
-                    and options == entry.options
-                ):
-                    # Only changed options cause a reload.
-                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
                 return self.async_create_entry(data=options)
         return self.async_show_form(
             step_id="init",

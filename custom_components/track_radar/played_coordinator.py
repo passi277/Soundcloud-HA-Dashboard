@@ -23,6 +23,7 @@ from .api import (
 from .const import DOMAIN, LOGGER
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .played import COMMENT, Matcher, Mention, PlayedLog
+from .progress import Progress, tracked
 from .scene import SceneSettings, parse_time
 from .selection import is_selected
 from .supporter_coordinator import SupportersCoordinator
@@ -91,6 +92,7 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             update_interval=RUN_INTERVAL,
             always_update=True,
         )
+        self.progress = Progress()
         self._client = client
         self._counters = counters
         self._supporters = supporters
@@ -149,6 +151,7 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             self._changed = False
             await self._store.async_save(self.log.as_dict())
 
+    @tracked
     async def _async_update_data(self) -> list[dict[str, Any]]:
         now = dt_util.utcnow()
         left = _left(self.log.last_run, RUN_INTERVAL, now)
@@ -179,20 +182,27 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         log.purge(today)
         if _left(log.last_search, SEARCH_INTERVAL, now) <= timedelta(0):
             longer = round(self._settings.max_minutes * 60_000)
+            terms = self.matcher.searches[:MAX_SEARCHES]
+            self.progress.step("names", len(terms))
             async for _, uploads in async_read_each(
-                self.matcher.searches[:MAX_SEARCHES],
+                terms,
                 lambda term: self._client.async_search_sets(term, longer),
             ):
                 self._inspect_all(uploads, SCENE)
+                self.progress.advance()
             log.last_search = now.isoformat()
-        async for urn, uploads in async_read_each(
-            self._people(), self._client.async_get_sets
-        ):
+        people = self._people()
+        self.progress.step("people", len(people))
+        async for urn, uploads in async_read_each(people, self._client.async_get_sets):
+            self.progress.advance()
             self._inspect_all(uploads, SUPPORTER)
             log.people[urn] = today.isoformat()
+        sets = log.next_sets(MAX_SETS)
+        self.progress.step("comments", len(sets))
         async for urn, comments in async_read_each(
-            log.next_sets(MAX_SETS), self._client.async_get_comment_texts
+            sets, self._client.async_get_comment_texts
         ):
+            self.progress.advance()
             for comment in comments:
                 log.add(
                     urn,
@@ -230,6 +240,7 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
     async def _async_describe(self, look_closer: bool) -> list[dict[str, Any]]:
         """Fetch the titles of the sets that were found."""
         urns = list(self.log.hits)
+        self.progress.step("titles")
         found: dict[str, FoundSet] = {}
         for start in range(0, len(urns), LOOKUP):
             for item in await self._client.async_look_up_sets(

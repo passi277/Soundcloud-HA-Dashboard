@@ -2,7 +2,7 @@
 // the logged-in user. There is no token or data in these files.
 import { mount } from "./app.js";
 
-const REFRESH = 10 * 60 * 1000;
+const REFRESH = 10 * 60 * 1000, PROGRESS = 5000;
 const file = (name) => fetch(new URL(name, import.meta.url)).then((r) => { if (!r.ok) throw new Error(name); return r.text(); });
 
 class TrackRadarPanel extends HTMLElement {
@@ -22,8 +22,9 @@ class TrackRadarPanel extends HTMLElement {
   connectedCallback() {
     if (this._hass) this._start();
     this._timer = setInterval(() => document.hidden || this._load(), REFRESH);
+    this._look = setInterval(() => this._progress(), PROGRESS);
   }
-  disconnectedCallback() { clearInterval(this._timer); clearTimeout(this._soon); this._page?.destroy(); this._page = this._started = undefined; }
+  disconnectedCallback() { clearInterval(this._timer); clearInterval(this._look); clearTimeout(this._soon); this._page?.destroy(); this._page = this._started = undefined; }
 
   async _start() {
     if (this._started) return; this._started = true;
@@ -38,6 +39,11 @@ class TrackRadarPanel extends HTMLElement {
     el.textContent = text;
   }
   _call(type, data) { return this._hass.callWS({ type: `track_radar/${type}`, ...data, ...(this._entry ? { entry_id: this._entry } : {}) }); }
+  // Only asks while the page shows a search that is not finished.
+  async _progress() {
+    if (document.hidden || this._asking || !this._page?.waits()) return; this._asking = true;
+    try { if (this._page.follow(await this._call("progress"))) await this._load(); } catch { /* the next try follows */ } finally { this._asking = false; }
+  }
   async _load() {
     const de = this._hass.language?.startsWith("de"); let data;
     try { data = await this._call("page"); }

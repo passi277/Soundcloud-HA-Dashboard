@@ -40,6 +40,7 @@ from .const import (
 )
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .genres import GENRES, base_genre
+from .progress import Progress, tracked
 from .scene import MIN_AGE_DAYS, SceneSettings, evaluate
 
 SCAN_INTERVAL = timedelta(days=7)
@@ -107,6 +108,7 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             update_interval=SCAN_INTERVAL if self.settings.terms else None,
             always_update=True,
         )
+        self.progress = Progress()
         self._client = client
         self._counters = counters
         self._store = store
@@ -137,6 +139,7 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         """Return whether there is anything to search for."""
         return bool(self.settings.terms)
 
+    @tracked
     async def _async_update_data(self) -> dict[str, Any] | None:
         if not self.enabled:
             return None
@@ -192,9 +195,13 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
             report = await self._async_scan(now)
             report = await self._async_keep(report, genres)
         all_read = True
-        for key, settings in self.genre_settings.items():
-            if self._is_fresh(genres.get(key)):
-                continue
+        due = {
+            key: settings
+            for key, settings in self.genre_settings.items()
+            if not self._is_fresh(genres.get(key))
+        }
+        self.progress.step("genres", len(due) * len(self._windows(now)))
+        for key, settings in due.items():
             try:
                 genres[key] = await self._async_scan_genre(settings, now)
             except AuthError:
@@ -255,6 +262,7 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         error: ApiError | None = None
         for index, (start, end) in enumerate(self._windows(now)):
             week = end - start
+            self.progress.advance()
             while True:
                 length = min(part, week)
                 # Another part of the week every time, so all weekdays count.
@@ -318,7 +326,14 @@ class SceneCoordinator(DataUpdateCoordinator[dict[str, Any] | None]):
         total = timedelta(0)
         missing = timedelta(0)
         error: ApiError | None = None
+        # A search may be split, so the days count and not the searches.
+        self.progress.step(
+            "scene", sum((last - first).days for _, _, first, last in searches)
+        )
+        noted = 0
         while searches:
+            self.progress.advance(total.days - noted)
+            noted = total.days
             field, term, first, last = searches.pop()
             try:
                 if isinstance(error, RateLimitedError):

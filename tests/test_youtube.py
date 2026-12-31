@@ -322,9 +322,13 @@ async def test_options(hass, hass_storage, session, entry, tube):
     assert KEY not in str([key.description for key in result["data_schema"].schema])
 
     session.routes[f"{ROOT}/channels"] = working
+    await options(hass, entry)
+    data = entry.runtime_data
     result, _ = await options(
         hass, entry, youtube_key=f" {KEY} ", youtube_channels=["demo", "@demo"]
     )
+    # A reload would interrupt the searches at SoundCloud.
+    assert entry.runtime_data is data
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.data["youtube_key"] == KEY
     assert entry.options["youtube_channels"] == ["@demo"]
@@ -341,6 +345,10 @@ async def test_options(hass, hass_storage, session, entry, tube):
     assert "youtube_key" not in entry.data
     assert entry.runtime_data.youtube is None
     assert key not in hass_storage
+    assert entry.runtime_data is data
+    # Everything else still needs one.
+    await options(hass, entry, retention_days=30)
+    assert entry.runtime_data is not data
 
 
 async def test_follows_questions_once(hass, session, entry, freezer, tube):

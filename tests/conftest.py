@@ -38,6 +38,7 @@ def session():
     with (
         patch(f"{base}.async_get_clientsession", return_value=fake),
         patch(f"{base}.config_flow.async_get_clientsession", return_value=fake),
+        patch(f"{base}.youtube_coordinator.async_get_clientsession", return_value=fake),
         patch(f"{base}.api.client.MIN_INTERVAL", 0),
     ):
         yield fake

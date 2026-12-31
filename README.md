@@ -149,6 +149,10 @@ Blueprint: [`weekly_review.yaml`](blueprints/automation/track_radar/weekly_revie
 
 **Neustarts**
 
+Solange eine Suche noch nichts zu zeigen hat, steht auf der Seite, ob sie läuft und wie
+weit sie ist, wann sie startet oder wann der nächste Versuch kommt. Änderungen am
+YouTube-Schlüssel oder an den Kanälen starten nur die Suche bei YouTube neu.
+
 Nach einem Neustart fragt die Integration nur ab, was sie nicht speichern soll: die
 Listen mit Namen und die gefundenen Playlists.
 

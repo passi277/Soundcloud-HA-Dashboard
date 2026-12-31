@@ -15,6 +15,7 @@ from .const import DOMAIN, LOGGER
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .genres import BY_KEY
 from .playlists import PlaylistMatch, candidates, judge
+from .progress import Progress, tracked
 from .scene import SceneSettings
 
 SCAN_INTERVAL = timedelta(days=7)
@@ -46,6 +47,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
             update_interval=SCAN_INTERVAL if settings.terms else None,
             always_update=True,
         )
+        self.progress = Progress()
         self._client = client
         self._counters = counters
         self._settings = settings
@@ -57,6 +59,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         # Do not suit, but an own upload is in them. Only the page shows these.
         self.also_in: list[PlaylistMatch] = []
 
+    @tracked
     async def _async_update_data(self) -> list[PlaylistMatch] | None:
         if not self._settings.terms:
             return None
@@ -65,13 +68,15 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         matches: list[PlaylistMatch] = []
         try:
             found: list[FoundPlaylist] = []
-            for term in dict.fromkeys(
-                term for scene in self.scenes for term in scene.terms
-            ):
+            terms = dict.fromkeys(term for scene in self.scenes for term in scene.terms)
+            self.progress.step("search", len(terms))
+            for term in terms:
                 found += (await self._client.async_search_playlists(term)).items
-            for playlist in candidates(
-                found, own_urn, dt_util.utcnow(), MAX_CANDIDATES
-            ):
+                self.progress.advance()
+            chosen = list(candidates(found, own_urn, dt_util.utcnow(), MAX_CANDIDATES))
+            self.progress.step("check", len(chosen))
+            for playlist in chosen:
+                self.progress.advance()
                 try:
                     listing = await self._client.async_get_playlist_tracks(playlist.urn)
                 except AuthError, RateLimitedError:

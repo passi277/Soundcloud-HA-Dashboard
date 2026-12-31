@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 import re
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -18,11 +21,18 @@ from .api.youtube import (
     VideoComment,
     YouTubeClient,
 )
-from .const import CONF_YOUTUBE_CHANNELS, DOMAIN, LOGGER
+from .const import (
+    CONF_YOUTUBE_CHANNELS,
+    CONF_YOUTUBE_KEY,
+    DOMAIN,
+    LOGGER,
+    STORAGE_VERSION,
+)
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .genres import GENRES
 from .played import COMMENT, TRACKLIST, Matcher, Mention, find_clock
 from .played_coordinator import PlayedCoordinator, async_read_each
+from .progress import Progress, tracked
 from .scene import SceneSettings, parse_time
 from .youtube_log import YouTubeLog
 
@@ -70,6 +80,7 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             update_interval=RUN_INTERVAL,
             always_update=True,
         )
+        self.progress = Progress()
         self._client = client
         self._counters = counters
         self._played = played
@@ -81,14 +92,39 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         self.problem: str | None = None
         self.missing: set[str] = set()
         self.data = None
+        self.stopped = False
+        self._task: asyncio.Task[None] | None = None
+        self._remove_listener: Callable[[], None] | None = None
+
+    @callback
+    def async_start(self) -> None:
+        """Search in the background. It knows itself what is due."""
+        # It has no entity, and without a listener it would not run again.
+        self._remove_listener = self.async_add_listener(lambda: None)
+        self._task = self.config_entry.async_create_background_task(
+            self.hass, self.async_refresh(), "track_radar youtube"
+        )
+
+    async def async_stop(self) -> None:
+        """End the search and keep what it has read."""
+        if self._remove_listener:
+            self._remove_listener()
+            self._remove_listener = None
+        if self._task:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+        await self.async_shutdown()
+        self.stopped = True
 
     @property
     def _matcher(self) -> Matcher:
         return self._played.matcher
 
     async def _async_save(self) -> None:
-        # Write nothing once the entry was removed.
-        if self.hass.config_entries.async_get_entry(self.config_entry.entry_id):
+        # Write nothing once the entry was removed or the search was replaced.
+        if not self.stopped and self.hass.config_entries.async_get_entry(
+            self.config_entry.entry_id
+        ):
             await self._store.async_save(
                 self.log.as_dict()
                 | {
@@ -97,6 +133,7 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
                 }
             )
 
+    @tracked
     async def _async_update_data(self) -> list[dict[str, Any]]:
         now = dt_util.utcnow()
         today = dt_util.as_local(now).date()
@@ -141,9 +178,12 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         self._threads_left = MAX_THREADS
         await self._async_look_at_chosen(today)
         await self._async_search(today)
+        others = self.log.next_channels(MAX_CHANNELS, today)
+        self.progress.step("found", len(others))
         async for channel, comments in async_read_each(
-            self.log.next_channels(MAX_CHANNELS, today), self._async_get_comments
+            others, self._async_get_comments
         ):
+            self.progress.advance()
             self._inspect_comments(comments)
             self.log.channels[channel][1] = today.isoformat()
         self.log.comments = len(self._read)
@@ -160,13 +200,16 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
                     continue
                 self.log.chosen[name] = [found.id, found.uploads, today.isoformat()]
         chosen = {row[0]: row[1] for row in self.log.chosen.values()}
+        self.progress.step("chosen", len(chosen))
         async for _, comments in async_read_each(
             list(chosen), self._async_get_all_comments
         ):
+            self.progress.advance()
             self._inspect_comments(comments)
-        async for _, ids in async_read_each(
-            [uploads for uploads in chosen.values() if uploads], self._async_new_uploads
-        ):
+        playlists = [uploads for uploads in chosen.values() if uploads]
+        self.progress.step("uploads", len(playlists))
+        async for _, ids in async_read_each(playlists, self._async_new_uploads):
+            self.progress.advance()
             await self._async_inspect_videos(ids, today)
 
     async def _async_get_comments(self, channel: str) -> tuple[VideoComment, ...]:
@@ -238,7 +281,9 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         own = dict.fromkeys(self._matcher.searches[:MAX_NAME_SEARCHES], False)
         genres = {f"{genre.name} set": True for genre in GENRES}
         week_ago = (today - timedelta(days=NAME_DAYS)).isoformat()
+        self.progress.step("search", len(genres | own))
         for term, is_genre in (genres | own).items():
+            self.progress.advance()
             last = self.log.searched.get(term, "")
             if last == today.isoformat() or (not is_genre and last > week_ago):
                 continue
@@ -294,6 +339,7 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
     async def _async_describe(self, today: date, confirm: bool) -> list[dict[str, Any]]:
         """Fetch the titles of what was found, and drop what is gone."""
         log = self.log
+        self.progress.step("titles")
         found = {v.id: v for v in await self._client.async_get_videos(list(log.hits))}
         for key in list(log.hits):
             if key not in found or not self._is_wanted(found[key]):
@@ -369,3 +415,42 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             "channels": sum(row[1] is not None for row in self.log.channels.values()),
             "videos": len(self.log.videos),
         }
+
+
+async def async_restart(hass: HomeAssistant, entry: TrackRadarConfigEntry) -> None:
+    """Start the search with the present key and channels, or end it.
+
+    This leaves the searches at SoundCloud alone.
+    """
+    data = entry.runtime_data
+    if data.youtube:
+        await data.youtube.async_stop()
+        data.youtube = None
+    store: Store[dict[str, Any]] = Store(
+        hass,
+        STORAGE_VERSION,
+        f"{DOMAIN}.{entry.entry_id}.youtube",
+        private=True,
+        atomic_writes=True,
+    )
+    if not (key := entry.data.get(CONF_YOUTUBE_KEY)):
+        await store.async_remove()
+        return
+    stored = await store.async_load() or {}
+    client = YouTubeClient(
+        async_get_clientsession(hass),
+        key,
+        searches=stored.get("searches", ()),
+        requests=stored.get("requests", ()),
+    )
+    data.youtube = YouTubeCoordinator(
+        hass,
+        entry,
+        client,
+        data.counters,
+        data.played,
+        data.scene.settings,
+        store,
+        stored,
+    )
+    data.youtube.async_start()

@@ -23,6 +23,7 @@ from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .genres import GENRES
 from .playlist_coordinator import PlaylistsCoordinator
 from .playlists import MIN_FIT, candidates
+from .progress import Progress, tracked
 from .scene import belongs_to_scene
 from .submissions import Submission, asks_for_money, find_hints, names_genre, rank
 
@@ -57,11 +58,13 @@ class SubmissionsCoordinator(DataUpdateCoordinator[list[Submission] | None]):
             update_interval=SCAN_INTERVAL,
             always_update=True,
         )
+        self.progress = Progress()
         self._client = client
         self._counters = counters
         self._playlists = playlists
         self.data = None
 
+    @tracked
     async def _async_update_data(self) -> list[Submission]:
         self.update_interval = RETRY_INTERVAL
         try:
@@ -87,12 +90,17 @@ class SubmissionsCoordinator(DataUpdateCoordinator[list[Submission] | None]):
             if match.owner_urn and match.owner_urn != own_urn:
                 fits[match.owner_urn] = max(match.fit, fits.get(match.owner_urn, 0))
         found: dict[str, FoundAccount] = {}
-        for urn in list(fits)[:MAX_OWNERS]:
+        owners = list(fits)[:MAX_OWNERS]
+        self.progress.step("owners", len(owners))
+        for urn in owners:
+            self.progress.advance()
             if account := await self._async_owner(urn):
                 found[urn] = account
         names = (*(genre.name for genre in GENRES), "Rave")
+        self.progress.step("search", len(names) * len(WORDS))
         for name in names:
             for word in WORDS:
+                self.progress.advance()
                 listing = await self._client.async_search_accounts(f"{name} {word}")
                 for account in listing.items:
                     if account.urn != own_urn and find_hints(
@@ -101,7 +109,10 @@ class SubmissionsCoordinator(DataUpdateCoordinator[list[Submission] | None]):
                         found.setdefault(account.urn, account)
 
         result: list[Submission] = []
-        for account in rank(found.values(), MAX_ACCOUNTS):
+        ranked = rank(found.values(), MAX_ACCOUNTS)
+        self.progress.step("check", len(ranked))
+        for account in ranked:
+            self.progress.advance()
             fit = fits.get(account.urn)
             if fit is None:
                 fit = await self._async_fit(account)

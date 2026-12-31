@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, LOGGER
 from .counter_log import COUNTERS
 from .genres import BY_KEY, GENRES, base_genre, is_genre_tag
+from .progress import describe
 from .scene import DIFFERENT, EDIT, ORIGINAL, SET, niches
 from .tag_advice import advise, combo_table, plan_tags, style_choices, tag_table
 
@@ -49,6 +50,7 @@ async def async_setup_page(hass: HomeAssistant) -> None:
         [StaticPathConfig(f"/{DOMAIN}/{version}", str(FILES), True)]
     )
     websocket_api.async_register_command(hass, ws_page)
+    websocket_api.async_register_command(hass, ws_progress)
     websocket_api.async_register_command(hass, ws_plan)
     websocket_api.async_register_command(hass, ws_kind)
     websocket_api.async_register_command(hass, ws_genres)
@@ -118,6 +120,40 @@ async def ws_page(
     result = await async_page_data(hass, entry)
     result["profiles"] = [{"id": e.entry_id, "name": e.title} for e in entries]
     connection.send_result(msg["id"], result)
+
+
+def _progress(entry: TrackRadarConfigEntry) -> dict[str, Any]:
+    """Return what every search is doing."""
+    data = entry.runtime_data
+    searches = {
+        "supporters": data.supporters,
+        "played": data.played,
+        "youtube": data.youtube,
+    }
+    if data.scene.enabled:
+        searches |= {
+            "scene": data.scene,
+            "playlists": data.playlists,
+            "submissions": data.submissions,
+        }
+    return {name: describe(search) for name, search in searches.items() if search}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/progress", vol.Optional("entry_id"): str}
+)
+@callback
+def ws_progress(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Send how far the searches are, for a page that waits for them."""
+    if (entry := _wanted(hass, msg)) is None:
+        connection.send_error(msg["id"], "not_loaded", "Track Radar is not loaded")
+        return
+    connection.send_result(msg["id"], _progress(entry))
 
 
 def _wanted(hass: HomeAssistant, msg: dict[str, Any]) -> TrackRadarConfigEntry | None:
@@ -504,6 +540,7 @@ async def async_page_data(
             | {"own": match.own, "complete": match.complete, "suits": match.suits}
             for match in (*data.playlists.data, *data.playlists.also_in)
         ],
+        "progress": _progress(entry),
         "played": data.played.data,
         "played_checked": {
             "sets": len(data.played.log.checked),

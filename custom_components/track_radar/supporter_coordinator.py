@@ -45,6 +45,7 @@ from .const import (
 )
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .hotspots import Hotspot, find_hotspots
+from .progress import Progress, tracked
 from .removals import Entry, PresenceLog
 from .supporters import (
     LIKES,
@@ -131,6 +132,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
             update_interval=timedelta(days=1),
             always_update=True,
         )
+        self.progress = Progress()
         self._client = client
         self._counters = counters
         self._store = store
@@ -159,6 +161,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         self._excluded: list[str] = options.get(CONF_EXCLUDED_ACCOUNTS, [])
         self._retention: int = options.get(CONF_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
 
+    @tracked
     async def _async_update_data(self) -> SupportersData:
         async with self._lock:
             return await self._async_update_lists()
@@ -365,7 +368,9 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         failed: set[tuple[str, str]] = set()
         stopped: dict[str, ApiError] = {}
         error: ApiError | None = None
+        self.progress.step("lists", len(keys))
         for track, kind in keys:
+            self.progress.advance()
             key = (track.urn, kind)
             if kind in stopped:
                 failed.add(key)
@@ -389,6 +394,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
 
     async def _async_read_followers(self) -> None:
         """Read the followers, or keep the last list when that fails."""
+        self.progress.step("followers")
         try:
             self._followers = await self._client.async_get_followers(
                 self._counters.data.profile.urn
@@ -522,6 +528,7 @@ class SupportersCoordinator(DataUpdateCoordinator[SupportersData | None]):
         present = self._known_accounts()
         people: dict[str, Person] = {}
         lookups = 0
+        self.progress.step("people")
         for removal in self.presence.removals():
             urn = removal.user_urn
             if urn in people:
