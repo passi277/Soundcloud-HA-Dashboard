@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -11,7 +12,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import ApiError, AuthError, NotFoundError, RateLimitedError
-from .api.youtube import Video, VideoComment, YouTubeClient
+from .api.youtube import (
+    CommentsDisabledError,
+    Video,
+    VideoComment,
+    YouTubeClient,
+)
 from .const import CONF_YOUTUBE_CHANNELS, DOMAIN, LOGGER
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry
 from .genres import GENRES
@@ -24,6 +30,16 @@ RUN_INTERVAL = timedelta(days=1)
 RETRY_INTERVAL = timedelta(hours=6)
 NAME_DAYS = 7
 MAX_NAMES = 2
+MAX_MISSPELLED = 3
+MAX_EDITS = 8
+# How people ask for a track, and how many of them are followed up in a run.
+QUESTIONS = ("track id", "id")
+MAX_THREADS = 200
+_ASKS = re.compile(
+    r"\bids?\b|\btrack\s*-?\s*(id|list|name)|\b(what|which|name|welche[rs]?|wie)\b"
+    r".*\b(track|song|tune|lied)\b",
+    re.IGNORECASE,
+)
 MAX_NAME_SEARCHES = 15
 MAX_CHANNELS = 200
 MAX_UPLOAD_PAGES = 10
@@ -120,6 +136,9 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         return max(RUN_INTERVAL - age, timedelta(0))
 
     async def _async_look(self, today: date) -> None:
+        self._read: set[str] = set()
+        self._closed: set[str] = set()
+        self._threads_left = MAX_THREADS
         await self._async_look_at_chosen(today)
         await self._async_search(today)
         async for channel, comments in async_read_each(
@@ -127,6 +146,8 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         ):
             self._inspect_comments(comments)
             self.log.channels[channel][1] = today.isoformat()
+        self.log.comments = len(self._read)
+        self.log.closed = sorted(self._closed)
 
     async def _async_look_at_chosen(self, today: date) -> None:
         self.missing = set()
@@ -140,7 +161,7 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
                 self.log.chosen[name] = [found.id, found.uploads, today.isoformat()]
         chosen = {row[0]: row[1] for row in self.log.chosen.values()}
         async for _, comments in async_read_each(
-            list(chosen), self._async_get_comments
+            list(chosen), self._async_get_all_comments
         ):
             self._inspect_comments(comments)
         async for _, ids in async_read_each(
@@ -149,9 +170,55 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
             await self._async_inspect_videos(ids, today)
 
     async def _async_get_comments(self, channel: str) -> tuple[VideoComment, ...]:
+        """Search for the name, also with the two most likely mistakes."""
+        matcher = self._matcher
+        return await self._async_search_comments(
+            channel, [*matcher.written[:MAX_NAMES], *matcher.misspelled[:2]]
+        )
+
+    async def _async_get_all_comments(self, channel: str) -> tuple[VideoComment, ...]:
+        """Search a chosen channel for the edits and the answers to questions too."""
+        matcher = self._matcher
+        found = await self._async_search_comments(
+            channel,
+            [
+                *matcher.written[:MAX_NAMES],
+                *matcher.misspelled[:MAX_MISSPELLED],
+                *matcher.edits[:MAX_EDITS],
+                *QUESTIONS,
+            ],
+        )
+        today = dt_util.now().date().isoformat()
+        for thread in {item.id: item for item in found}.values():
+            if (
+                self._threads_left <= 0
+                or thread.complete
+                or not _ASKS.search(thread.text)
+                or self.log.threads.get(thread.id, [None])[0] == thread.replies
+            ):
+                continue
+            self._threads_left -= 1
+            try:
+                replies = await self._client.async_get_replies(thread)
+            except NotFoundError:
+                replies = ()
+            self._read |= {item.id for item in replies}
+            found += replies
+            # What is found is noted here, because a later failure would lose it.
+            self._inspect_comments(replies)
+            self.log.threads[thread.id] = [thread.replies, today]
+        return found
+
+    async def _async_search_comments(
+        self, channel: str, terms: list[str]
+    ) -> tuple[VideoComment, ...]:
         found: tuple[VideoComment, ...] = ()
-        for name in self._matcher.written[:MAX_NAMES]:
-            found += await self._client.async_search_comments(channel, name)
+        try:
+            for term in terms:
+                found += await self._client.async_search_comments(channel, term)
+        except CommentsDisabledError:
+            self._closed.add(channel)
+        self._read |= {item.id for item in found}
         return found
 
     async def _async_new_uploads(self, playlist: str) -> tuple[str, ...]:
@@ -288,11 +355,17 @@ class YouTubeCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
 
     def as_page(self) -> dict[str, Any]:
         """Return everything for the page."""
+        closed = set(self.log.closed)
         return {
             "rows": self.data,
             "problem": self.problem,
             "missing": sorted(self.missing),
             "chosen": len(self.log.chosen),
+            "comments": self.log.comments,
+            "closed": sorted(
+                name for name, row in self.log.chosen.items() if row[0] in closed
+            ),
+            "closed_found": len(closed - {row[0] for row in self.log.chosen.values()}),
             "channels": sum(row[1] is not None for row in self.log.channels.values()),
             "videos": len(self.log.videos),
         }

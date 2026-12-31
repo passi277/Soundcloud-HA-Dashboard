@@ -25,6 +25,8 @@ _CLOCK = re.compile(r"(?<![\d:])(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?![\d:])")
 # So many words may be between the name of the artist and the song.
 NEAR = 12
 MIN_SONG = 3
+# Shorter names have too many neighbours that are other words.
+MIN_VARIANT = 6
 
 RETENTION = timedelta(days=90)
 MAX_WAITING = 2000
@@ -55,6 +57,17 @@ def _places(words: list[str], wanted: str) -> list[int]:
             if not wanted.startswith(joined):
                 break
     return found
+
+
+def misspellings(name: str) -> list[str]:
+    """Return how a name is often written by ear, the closest ones first."""
+    if len(name) < MIN_VARIANT:
+        return []
+    single = re.sub(r"(.)\1", r"\1", name)
+    found = [single]
+    for wrong, right in (("c", "k"), ("k", "c")):
+        found += [name.replace(wrong, right), single.replace(wrong, right)]
+    return [word for word in dict.fromkeys(found) if word != name]
 
 
 def _editor(bracket: str) -> str:
@@ -111,6 +124,12 @@ class Matcher:
         tracks = list(tracks)
         self.written = artist_names((track.title for track in tracks), username)
         self.names = [key for name in self.written if (key := _key(name))]
+        self.misspelled = [
+            word
+            for name in self.names
+            for word in misspellings(name)
+            if word not in self.names
+        ]
         self.songs: list[_Song] = []
         for track in tracks:
             head = _BRACKETS.sub("", track.title)
@@ -128,6 +147,11 @@ class Matcher:
         name = self.written[0]
         return [*self.written[:3], *(f"{name} {song.title}" for song in self.songs)]
 
+    @property
+    def edits(self) -> list[str]:
+        """Return the edits by song and style, as others may write them."""
+        return [f"{song.title} {song.style}" for song in self.songs if song.style]
+
     def names_artist(self, text: str) -> bool:
         """Return whether a text names the artist."""
         words = _words(text)
@@ -137,7 +161,8 @@ class Matcher:
         """Return the mentions of a text, line by line."""
         # Thousands of descriptions are read, and nearly all name nothing.
         joined = _key(text)
-        if not any(name in joined for name in self.names) and not any(
+        names = (*self.names, *self.misspelled)
+        if not any(name in joined for name in names) and not any(
             song.style and song.key in joined for song in self.songs
         ):
             return []
@@ -152,6 +177,13 @@ class Matcher:
             if name in joined
             for place in _places(words, name)
         ]
+        # A wrong spelling may also be somebody else.
+        similar = [
+            place
+            for name in self.misspelled
+            if name in joined
+            for place in _places(words, name)
+        ]
         found: list[Mention] = []
         clock = find_clock(line)
         for song in self.songs:
@@ -159,16 +191,22 @@ class Matcher:
                 continue
             if any(abs(a - b) <= NEAR for a in artist for b in places):
                 found.append(Mention(song.urn, True, clock))
-            elif not artist and song.style and _same_edit(line, song.style):
+            elif any(abs(a - b) <= NEAR for a in similar for b in places) or (
+                not artist and song.style and _same_edit(line, words, song)
+            ):
                 found.append(Mention(song.urn, False, clock))
-        if artist and not found:
+        if (artist or similar) and not found:
             found.append(Mention(None, False, clock))
         return found
 
 
-def _same_edit(line: str, style: str) -> bool:
+def _same_edit(line: str, words: list[str], song: _Song) -> bool:
     """Return whether a line names an edit of a style, but nobody who made it."""
-    if style not in find_styles(line).values() or not is_edit(line):
+    style = song.style or ""
+    if style not in find_styles(line).values():
+        return False
+    # Without the word for an edit, the style has to follow the song.
+    if not is_edit(line) and not _places(words, song.key + _key(style)):
         return False
     return not any(_editor(b) for b in _BRACKETS.findall(line) if is_edit(b))
 

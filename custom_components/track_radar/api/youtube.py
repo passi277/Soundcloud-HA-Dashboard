@@ -23,7 +23,7 @@ COMMENTS_PAGE = 100
 COMMENT_PAGES = 2
 # Google allows 100 searches and 10,000 other requests a day for free.
 MAX_SEARCHES = 60
-MAX_REQUESTS = 3000
+MAX_REQUESTS = 5000
 
 _DURATION = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
 _HANDLE = re.compile(r"@?[\w.\-·]{3,30}")
@@ -47,6 +47,10 @@ _LIMIT_REASONS = {
     "userRateLimitExceeded",
     "RATE_LIMIT_EXCEEDED",
 }
+
+
+class CommentsDisabledError(NotFoundError):
+    """There are no comments to search."""
 
 
 class QuotaError(RateLimitedError):
@@ -84,6 +88,9 @@ class VideoComment:
     text: str = field(repr=False)
     # What a reply answers, because the time is often in the question.
     question: str = field(default="", repr=False)
+    # All replies, and whether some of them were left out.
+    replies: int = 0
+    complete: bool = True
 
 
 def normalize_channel(value: str) -> str | None:
@@ -208,6 +215,28 @@ class YouTubeClient:
             params = {"pageToken": following}
         return tuple(found)
 
+    async def async_get_replies(self, thread: VideoComment) -> tuple[VideoComment, ...]:
+        """Fetch the replies to a comment."""
+        found: list[VideoComment] = []
+        params: dict[str, str] = {}
+        for _ in range(COMMENT_PAGES):
+            data = await self._async_get(
+                "comments",
+                part="snippet",
+                parentId=thread.id,
+                textFormat="plainText",
+                maxResults=str(COMMENTS_PAGE),
+                **params,
+            )
+            for item in _items(data):
+                key, text = item.get("id"), _dig(item, "snippet", "textDisplay")
+                if isinstance(key, str) and isinstance(text, str):
+                    found.append(VideoComment(key, thread.video_id, text, thread.text))
+            if not isinstance(following := data.get("nextPageToken"), str):
+                break
+            params = {"pageToken": following}
+        return tuple(found)
+
     async def async_existing_comments(self, ids: Iterable[str]) -> set[str]:
         """Return which comments are still there."""
         ids = list(ids)
@@ -252,7 +281,9 @@ class YouTubeClient:
             raise AuthError("YouTube rejected the key")
         if status == 429 or reasons & _LIMIT_REASONS:
             raise RateLimitedError("YouTube limit reached", 3600)
-        if status == 404 or "commentsDisabled" in reasons:
+        if "commentsDisabled" in reasons:
+            raise CommentsDisabledError("Comments are turned off")
+        if status == 404:
             raise NotFoundError("Not found")
         raise ApiError(f"YouTube answered with status {status}")
 
@@ -318,11 +349,18 @@ def _comments(thread: dict[str, Any]) -> list[VideoComment]:
     replies = _dig(thread, "replies", "comments")
     if not isinstance(video, str):
         return []
+    replies = replies if isinstance(replies, list) else []
     question = _dig(top, "snippet", "textDisplay")
+    total = _dig(thread, "snippet", "totalReplyCount")
+    total = total if isinstance(total, int) else len(replies)
     found = []
-    for item in (top, *(replies if isinstance(replies, list) else ())):
+    for item in (top, *replies):
         key, text = _dig(item, "id"), _dig(item, "snippet", "textDisplay")
         if isinstance(key, str) and isinstance(text, str):
-            asked = question if item is not top and isinstance(question, str) else ""
-            found.append(VideoComment(key, video, text, asked))
+            if item is top:
+                complete = total <= len(replies)
+                found.append(VideoComment(key, video, text, "", total, complete))
+            else:
+                asked = question if isinstance(question, str) else ""
+                found.append(VideoComment(key, video, text, asked))
     return found

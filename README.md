@@ -321,7 +321,8 @@ bekannt.
   Accounts und einmal in der Woche höchstens 15 Suchen.
 - Der Artistname stammt aus den eigenen Titeln (`Artist - Titel` oder `(Artist Edit)`).
   „Sicher“ heißt, dass er in derselben Zeile nahe beim Titel steht. „Unsicher“ ist nur der
-  Name, oder ein Edit desselben Songs im selben Stil, bei dem niemand genannt ist.
+  Name, ein falsch geschriebener Name (einfache statt doppelte Buchstaben, c und k
+  vertauscht), oder ein Edit desselben Songs im selben Stil, bei dem niemand genannt ist.
 - Eine unbeantwortete Frage nach der Track-ID lässt sich nicht zuordnen. Sets ohne
   Tracklist und ohne passenden Kommentar bleiben unsichtbar.
 - Gespeichert werden nur Kennungen, Datum und Fundstelle, keine Namen und Texte.
@@ -333,11 +334,15 @@ Die Anleitung steht in [YOUTUBE.md](YOUTUBE.md).
 
 - Bei den eingetragenen Kanälen (höchstens 50) werden die Kommentare zu allen Videos nach
   dem Artistnamen durchsucht und die Beschreibungen der letzten 500 Videos gelesen.
+- Dort wird außerdem nach falschen Schreibweisen, nach den eigenen Edits (Song und Stil)
+  und nach Fragen zur Track-ID gesucht. Zu solchen Fragen werden alle Antworten geladen,
+  höchstens 200 Fragen je Durchlauf und nur, wenn neue Antworten da sind.
 - Dazu kommen jeden Tag eine Suche nach neuen Sets je Genre und einmal in der Woche die
   Suche nach Name und Titeln. Kanäle mit passenden Sets werden gemerkt und ihre Kommentare
   ebenfalls durchsucht, höchstens 200 Kanäle am Tag.
-- Kommentare unter anderen Kanälen lassen sich nicht durchsuchen, und YouTube liefert nur
-  einen Teil der Antworten auf einen Kommentar mit.
+- Kommentare unter anderen Kanälen lassen sich nicht durchsuchen, und YouTube liefert dort
+  nur einen Teil der Antworten mit. Die Seite zeigt, wie viele Kommentare YouTube
+  geliefert hat und wo sie abgeschaltet sind.
 - Die Stelle im Set stammt aus dem Kommentar oder aus der Frage, auf die er antwortet.
 - YouTube verlangt, gespeicherte Daten nach 30 Tagen zu löschen oder neu abzurufen. Track
   Radar fragt Treffer jeden Tag neu ab. Sie bleiben also, solange es Video und Kommentar

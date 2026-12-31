@@ -19,6 +19,7 @@ from custom_components.track_radar.played import (
     Mention,
     PlayedLog,
     artist_names,
+    misspellings,
 )
 from custom_components.track_radar.played_coordinator import async_read_each
 
@@ -68,6 +69,10 @@ def test_names():
         ("Musterung - Nachtzug", []),
         ("Muster - Something Else", [(None, False, None)]),
         ("Muster - Something\nOther - Nachtzug", [(None, False, None)]),
+        ("Mustter - Nachtzug", []),
+        ("Beispiel Lemonade Schranz", [(TWO, False, None)]),
+        ("Lemonade in a schranz set", []),
+        ("Lemonade Schranz (Other Edit)", []),
         ("Track ID?", []),
         ("", []),
     ],
@@ -75,6 +80,23 @@ def test_names():
 def test_find(text, expected):
     found = matcher().find(text)
     assert [(m.track, m.sure, m.position_ms) for m in found] == expected
+
+
+def test_misspelled_names():
+    assert misspellings("doccumo") == ["documo", "dokkumo", "dokumo"]
+    assert misspellings("muster") == []
+    assert misspellings("acca") == []
+    found = Matcher(
+        [
+            Track.from_api(track(1, "Doccumo - Nachtzug")),
+            Track.from_api(track(2, "Doccumo - Something")),
+        ],
+        "Example",
+    )
+    assert found.find("1:00 Dokumo - Nachtzug") == [Mention(ONE, False, 60_000)]
+    assert found.find("Documo!") == [Mention(None, False)]
+    assert found.find("Doccumo Nachtzug") == [Mention(ONE, True)]
+    assert not found.names_artist("Documo")
 
 
 def noted(comments, number=900):

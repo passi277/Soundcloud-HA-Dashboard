@@ -27,5 +27,5 @@ jederzeit in der Google-Konsole löschen.
 ## Kosten
 
 Google erlaubt am Tag kostenlos 100 Suchen und 10.000 weitere Anfragen (Stand Dezember
-2026). Track Radar hört von selbst bei 60 Suchen und 3.000 Anfragen in 24 Stunden auf.
+2026). Track Radar hört von selbst bei 60 Suchen und 5.000 Anfragen in 24 Stunden auf.
 Ist das Limit doch einmal erreicht, lehnt Google weitere Anfragen ab.

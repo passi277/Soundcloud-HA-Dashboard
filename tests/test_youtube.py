@@ -14,6 +14,7 @@ from custom_components.track_radar.api import (
 )
 from custom_components.track_radar.api.youtube import (
     MAX_SEARCHES,
+    CommentsDisabledError,
     QuotaError,
     YouTubeClient,
     normalize_channel,
@@ -67,12 +68,16 @@ def video(key, description="", **changes):
     }
 
 
-def thread(key, video_id, text, *replies):
+def thread(key, video_id, text, *replies, total=None):
     def one(key, text):
         return {"id": key, "snippet": {"textDisplay": text, "authorDisplayName": "X"}}
 
     return {
-        "snippet": {"videoId": video_id, "topLevelComment": one(key, text)},
+        "snippet": {
+            "videoId": video_id,
+            "topLevelComment": one(key, text),
+            "totalReplyCount": len(replies) if total is None else total,
+        },
         "replies": {"comments": [one(f"{key}.{i}", r) for i, r in enumerate(replies)]},
     }
 
@@ -109,7 +114,7 @@ def test_channel_names(value, expected):
         ),
         (failure(403, "accessNotConfigured"), AuthError),
         (failure(403, "quotaExceeded"), RateLimitedError),
-        (failure(403, "commentsDisabled"), NotFoundError),
+        (failure(403, "commentsDisabled"), CommentsDisabledError),
         (FakeResponse(302, headers={"Location": "https://example.com"}), ApiError),
         (FakeResponse(500), ApiError),
         (answer(), NotFoundError),
@@ -336,3 +341,65 @@ async def test_options(hass, hass_storage, session, entry, tube):
     assert "youtube_key" not in entry.data
     assert entry.runtime_data.youtube is None
     assert key not in hass_storage
+
+
+async def test_follows_questions_once(hass, session, entry, freezer, tube):
+    threads = [
+        thread("q1", "com", "What track is at 10:00?", "no idea", total=9),
+        thread("q2", "com", "great set", "yes", total=9),
+    ]
+    session.routes[f"{ROOT}/commentThreads"] = lambda url: (
+        answer(*threads)
+        if url.query["searchTerms"] == "id"
+        and url.query["allThreadsRelatedToChannelId"] == CHANNEL
+        else answer()
+    )
+    parents = []
+
+    def comments(url):
+        if "parentId" not in url.query:
+            return answer(*({"id": key} for key in url.query["id"].split(",")))
+        parents.append(url.query["parentId"])
+        text = {"textDisplay": "Muster - Nachtzug"}
+        return answer({"id": "q1.8", "snippet": text})
+
+    session.routes[f"{ROOT}/comments"] = comments
+    await setup(hass, entry)
+    assert parents == ["q1"]
+    youtube = entry.runtime_data.youtube
+    (hit,) = youtube.log.hits["com"]
+    assert (hit["position"], hit["comment"]) == (600_000, "q1.8")
+    assert (await async_page_data(hass, entry))["youtube"]["comments"] == 5
+
+    async def next_day():
+        freezer.tick(timedelta(days=1, minutes=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await next_day()
+    assert parents == ["q1"]
+    # New replies are read.
+    threads[0]["snippet"]["totalReplyCount"] = 10
+    await next_day()
+    assert parents == ["q1", "q1"]
+
+
+async def test_channels_without_comments(hass, session, entry, tube):
+    session.routes[f"{ROOT}/commentThreads"] = failure(403, "commentsDisabled")
+    await setup(hass, entry)
+    found = (await async_page_data(hass, entry))["youtube"]
+    assert found["closed"] == ["@demo"]
+    assert found["closed_found"] == 1
+    assert found["comments"] == 0
+    assert found["problem"] is None
+
+
+def test_a_new_version_searches_again():
+    log = YouTubeLog()
+    log.last_run = "2026-01-01T00:00:00+00:00"
+    log.channels[CHANNEL] = [DAY.isoformat(), DAY.isoformat()]
+    state = log.as_dict()
+    assert YouTubeLog(state).last_run
+    old = YouTubeLog(state | {"version": 1})
+    assert old.last_run is None
+    assert old.next_channels(9, DAY) == [CHANNEL]

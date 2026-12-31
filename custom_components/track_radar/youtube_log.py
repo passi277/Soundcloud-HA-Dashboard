@@ -10,6 +10,8 @@ from .played import Hits
 
 # YouTube wants stored data deleted or fetched again after 30 days.
 MAX_AGE = timedelta(days=29)
+# Raise this when the search changes, to search again at once.
+VERSION = 2
 
 
 class YouTubeLog(Hits):
@@ -30,6 +32,14 @@ class YouTubeLog(Hits):
         # The names that were chosen in the last run.
         self.names: list[str] = list(state.get("names", ()))
         self.last_run: str | None = state.get("last_run")
+        # Questions whose replies were read, how many there were, and when.
+        self.threads: dict[str, list[Any]] = dict(state.get("threads", {}))
+        # What the last run got: how many comments, and channels without them.
+        self.comments: int | None = state.get("comments")
+        self.closed: list[str] = list(state.get("closed", ()))
+        if state.get("version") != VERSION:
+            self.last_run = None
+            self.channels = {key: [row[0], None] for key, row in self.channels.items()}
 
     def as_dict(self) -> dict[str, Any]:
         """Return the state to store."""
@@ -42,6 +52,10 @@ class YouTubeLog(Hits):
             "searched": self.searched,
             "names": self.names,
             "last_run": self.last_run,
+            "threads": self.threads,
+            "comments": self.comments,
+            "closed": self.closed,
+            "version": VERSION,
         }
 
     def purge(self, today: date, chosen: Iterable[str]) -> None:
@@ -55,6 +69,9 @@ class YouTubeLog(Hits):
             for name, row in self.chosen.items()
             if name in chosen and row[2] >= oldest
         }
+        self.threads = {k: row for k, row in self.threads.items() if row[1] >= oldest}
+        if self.last_run is not None and self.last_run[:10] < oldest:
+            self.comments, self.closed = None, []
         self.searched = {k: day for k, day in self.searched.items() if day >= oldest}
         for video in list(self.hits):
             if self.fresh.get(video, "") < oldest:

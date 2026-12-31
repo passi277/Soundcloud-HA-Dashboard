@@ -30,7 +30,7 @@ Genres.
 | Titel, Adresse, Zähler und Account dieser Sets | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | YouTube (nur mit eigenem Schlüssel): Titel, Beschreibung, Kanalname und Aufrufe von Videos sowie Kommentartext, nur um eigene Tracks darin zu finden. Wer kommentiert hat, wird nicht ausgewertet | nur im Arbeitsspeicher | während der Prüfung, bei Treffern Titel, Kanalname und Aufrufe bis zum nächsten Abruf oder Neustart |
 | YouTube: Kennung von Treffern (Video, Kommentar), eigener Track und Stelle | lokal in Home Assistant | solange YouTube sie bestätigt, sonst höchstens 29 Tage |
-| YouTube: Kennungen geprüfter Videos und Kanäle, Suchwörter, Datum, Zeitpunkte der Anfragen | lokal in Home Assistant | höchstens 29 Tage |
+| YouTube: Kennungen geprüfter Videos, Kanäle und Fragen in Kommentaren, Anzahl der Antworten, Suchwörter, Datum, Zeitpunkte der Anfragen | lokal in Home Assistant | höchstens 29 Tage |
 | Eigene Tracks: Tags, Tag-Änderungen und tägliche Plays | lokal in Home Assistant | 208 Tage, Änderungen 180 Tage |
 | Kommentare unter eigenen Uploads: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
