@@ -17,6 +17,7 @@ from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
 from .models import (
     Account,
     CommentMark,
+    FoundAccount,
     FoundPlaylist,
     FoundTrack,
     Listing,
@@ -102,15 +103,18 @@ class RadarClient:
             return False
         return True
 
-    async def async_get_tracks(self, user_urn: str) -> TrackPage:
-        """Fetch all public tracks of a profile."""
+    async def async_get_tracks(
+        self, user_urn: str, *, max_pages: int = MAX_PAGES
+    ) -> TrackPage:
+        """Fetch the public tracks of a profile."""
         items, complete = await self._async_get_all(
             (BASE_URL / "users" / user_urn / "tracks").with_query(
                 # Blocked tracks are left out by default.
                 access="playable,preview,blocked",
                 limit=str(PAGE_SIZE),
                 linked_partitioning="true",
-            )
+            ),
+            max_pages=max_pages,
         )
         tracks: dict[str, Track] = {}
         for item in items:
@@ -155,9 +159,62 @@ class RadarClient:
             listing.items, listing.complete and len(listing.items) != PAGE_SIZE
         )
 
+    async def async_search_accounts(self, term: str) -> Listing[FoundAccount]:
+        """Search accounts by words. Only the first page is read."""
+        items, complete = await self._async_get_all(
+            (BASE_URL / "users").with_query(
+                q=term, limit=str(PAGE_SIZE), linked_partitioning="true"
+            ),
+            max_pages=1,
+        )
+        found: list[FoundAccount] = []
+        for item in items:
+            try:
+                found.append(FoundAccount.from_api(item))
+            except ApiError:
+                continue
+        return Listing(tuple(found), complete)
+
+    async def async_get_found_account(self, user_urn: str) -> FoundAccount:
+        """Fetch an account with the text of its profile."""
+        return FoundAccount.from_api(
+            await self._async_get(BASE_URL / "users" / user_urn)
+        )
+
+    async def async_get_links(self, user_urn: str) -> tuple[str, ...]:
+        """Fetch title and address of the links in a profile."""
+        # The only list that comes without a surrounding object.
+        data = await self._async_get_any(
+            (BASE_URL / "users" / user_urn / "web-profiles").with_query(
+                limit=str(PAGE_SIZE)
+            )
+        )
+        if not isinstance(data, list):
+            raise ApiError("API sent an unexpected response")
+        return tuple(
+            text
+            for item in data
+            if isinstance(item, dict)
+            for key in ("title", "url")
+            if isinstance(text := item.get(key), str) and text
+        )
+
+    async def async_get_account_playlists(
+        self, user_urn: str
+    ) -> Listing[FoundPlaylist]:
+        """Fetch the latest playlists of an account, without their tracks."""
+        return await self._async_get_playlists(
+            (BASE_URL / "users" / user_urn / "playlists").with_query(
+                show_tracks="false",
+                limit=str(PAGE_SIZE),
+                linked_partitioning="true",
+            ),
+            max_pages=1,
+        )
+
     async def async_search_playlists(self, term: str) -> Listing[FoundPlaylist]:
         """Search playlists by words, without their tracks."""
-        items, complete = await self._async_get_all(
+        return await self._async_get_playlists(
             (BASE_URL / "playlists").with_query(
                 q=term,
                 show_tracks="false",
@@ -166,6 +223,11 @@ class RadarClient:
             ),
             max_pages=MAX_PLAYLIST_PAGES,
         )
+
+    async def _async_get_playlists(
+        self, url: URL, *, max_pages: int
+    ) -> Listing[FoundPlaylist]:
+        items, complete = await self._async_get_all(url, max_pages=max_pages)
         found: list[FoundPlaylist] = []
         for item in items:
             try:
@@ -174,13 +236,15 @@ class RadarClient:
                 continue
         return Listing(tuple(found), complete)
 
-    async def async_get_playlist_tracks(self, playlist_urn: str) -> Listing[FoundTrack]:
+    async def async_get_playlist_tracks(
+        self, playlist_urn: str, *, max_pages: int = MAX_PLAYLIST_TRACK_PAGES
+    ) -> Listing[FoundTrack]:
         """Fetch the tracks of a playlist, also to find the own ones in it."""
         items, complete = await self._async_get_all(
             (BASE_URL / "playlists" / playlist_urn / "tracks").with_query(
                 access="playable,preview,blocked", linked_partitioning="true"
             ),
-            max_pages=MAX_PLAYLIST_TRACK_PAGES,
+            max_pages=max_pages,
         )
         found: list[FoundTrack] = []
         for item in items:
@@ -283,15 +347,22 @@ class RadarClient:
         return items, False
 
     async def _async_get(self, url: URL) -> dict[str, Any]:
-        """Fetch a JSON object, following redirects inside the API only."""
+        """Fetch a JSON object."""
+        data = await self._async_get_any(url)
+        if not isinstance(data, dict):
+            raise ApiError("API sent an unexpected response")
+        return data
+
+    async def _async_get_any(self, url: URL) -> dict[str, Any] | list[Any]:
+        """Fetch JSON data, following redirects inside the API only."""
         for _ in range(MAX_REDIRECTS + 1):
             result = await self._async_request(url)
-            if isinstance(result, dict):
+            if not isinstance(result, URL):
                 return result
             url = result
         raise ApiError("Too many redirects")
 
-    async def _async_request(self, url: URL) -> dict[str, Any] | URL:
+    async def _async_request(self, url: URL) -> dict[str, Any] | list[Any] | URL:
         """Send one request with retries. Return the data or a redirect target."""
         if not is_api_url(url):
             raise ApiError("Refused to send the token to another host")
@@ -328,7 +399,7 @@ class RadarClient:
                 continue
 
             if status == 200:
-                if not isinstance(data, dict):
+                if not isinstance(data, dict | list):
                     raise ApiError("API sent an unexpected response")
                 return data
             if status in (301, 302, 303, 307, 308):

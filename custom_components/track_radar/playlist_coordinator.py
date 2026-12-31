@@ -49,7 +49,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         self._client = client
         self._counters = counters
         self._settings = settings
-        self._scenes = (
+        self.scenes = (
             settings,
             *(genre for key, genre in genres.items() if not BY_KEY[key].broad),
         )
@@ -66,7 +66,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
         try:
             found: list[FoundPlaylist] = []
             for term in dict.fromkeys(
-                term for scene in self._scenes for term in scene.terms
+                term for scene in self.scenes for term in scene.terms
             ):
                 found += (await self._client.async_search_playlists(term)).items
             for playlist in candidates(
@@ -80,7 +80,7 @@ class PlaylistsCoordinator(DataUpdateCoordinator[list[PlaylistMatch] | None]):
                     # Deleted or private by now.
                     continue
                 if match := judge(
-                    playlist, listing.items, listing.complete, self._scenes, own_urn
+                    playlist, listing.items, listing.complete, self.scenes, own_urn
                 ):
                     matches.append(match)
         except AuthError as err:

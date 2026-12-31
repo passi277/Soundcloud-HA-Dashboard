@@ -504,6 +504,9 @@ async def async_page_data(
             | {"own": match.own, "complete": match.complete, "suits": match.suits}
             for match in (*data.playlists.data, *data.playlists.also_in)
         ],
+        "submissions": None
+        if data.submissions.data is None
+        else [account.as_row() for account in data.submissions.data],
         **_scene(report, tracks),
         "genre_names": {genre.key: genre.name for genre in GENRES},
         "base_genre": base_genre(data.scene.settings.terms),

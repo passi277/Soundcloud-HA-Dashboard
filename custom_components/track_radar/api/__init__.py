@@ -7,6 +7,7 @@ from .exceptions import ApiError, AuthError, NotFoundError, RateLimitedError
 from .models import (
     Account,
     CommentMark,
+    FoundAccount,
     FoundPlaylist,
     FoundTrack,
     Listing,
@@ -21,6 +22,7 @@ __all__ = [
     "ApiError",
     "AuthError",
     "CommentMark",
+    "FoundAccount",
     "FoundPlaylist",
     "FoundTrack",
     "LikesBudget",

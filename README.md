@@ -289,6 +289,23 @@ gelesene Playlists, die sonst nicht passen, in denen du aber bist. Alle Playlist
 Tracks kann sie nicht finden, denn die API bietet diese Suche nicht an.
 Eintragen kann die Integration nichts, dafür musst du die Betreiber selbst fragen.
 
+## Einsenden
+
+Direkt nach den Playlists sucht die Integration Accounts, die laut Profil Tracks annehmen
+(Einsendungen, Demos, Promo, Premieren). Die Seite zeigt sie unter Reichweite → Einsenden.
+
+- Gesucht wird nach jedem Genre und „Rave“ zusammen mit `submit`, `demo`, `promo` und
+  `premiere`. Dazu kommen die Betreiber der passenden Playlists, bei ihnen zählen auch die
+  Links im Profil.
+- Von höchstens 30 Accounts werden bis zu zwei Playlists gelesen, sonst die Uploads. Es
+  bleiben die, bei denen mindestens 30 % der Tracks zur Szene passen. Gibt es nichts zu
+  lesen, muss das Profil ein passendes Genre nennen.
+- „Verlangt evtl. Geld“ steht dort, wenn das Profil Preise nennt. Steht der Preis erst im
+  Formular, fehlt der Hinweis. Bezahlte Reposts und Playlist-Plätze verstoßen gegen die
+  Regeln von SoundCloud.
+- Die Liste ist nicht vollständig. Sie liegt nur im Arbeitsspeicher. Einschicken und
+  anschreiben kann die Integration nichts.
+
 ## Einstellungen
 
 | Einstellung | Standard |

@@ -22,6 +22,7 @@ from .playlist_coordinator import PlaylistsCoordinator
 from .restarts import StartGuard
 from .scene_coordinator import SceneCoordinator
 from .services import async_setup_services
+from .submission_coordinator import SubmissionsCoordinator
 from .supporter_coordinator import SupportersCoordinator
 from .weekly import WeekLog
 
@@ -103,12 +104,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     playlists = PlaylistsCoordinator(
         hass, entry, client, counters, scene.settings, scene.genre_settings
     )
+    submissions = SubmissionsCoordinator(hass, entry, client, counters, playlists)
     kinds_store = _store(hass, entry.entry_id, "kinds")
     kinds = TrackKinds(kinds_store, await kinds_store.async_load())
     week_store = _store(hass, entry.entry_id, "week")
     week = WeekLog(await week_store.async_load())
     entry.runtime_data = TrackRadarData(
-        client, counters, supporters, scene, playlists, kinds, week, week_store
+        client,
+        counters,
+        supporters,
+        scene,
+        playlists,
+        submissions,
+        kinds,
+        week,
+        week_store,
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -120,7 +130,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     )
 
     @callback
-    def load(name: str, coordinator: DataUpdateCoordinator[Any]) -> None:
+    def load(name: str, *coordinators: DataUpdateCoordinator[Any]) -> None:
         """Read what is not stored, but not again after every restart.
 
         This takes a while and must not delay or break the counters.
@@ -128,7 +138,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
 
         async def run() -> None:
             await guard.async_note(name)
-            await coordinator.async_refresh()
+            for coordinator in coordinators:
+                await coordinator.async_refresh()
 
         @callback
         def start(_now: datetime | None = None) -> None:
@@ -143,7 +154,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     if scene.enabled:
         if scene.due:
             load("scene", scene)
-        load("playlists", playlists)
+        # It has no entity, and without a listener it would not run again.
+        entry.async_on_unload(submissions.async_add_listener(lambda: None))
+        # The owners of the playlists are looked at first.
+        load("playlists", playlists, submissions)
     return True
 
 

@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.13.1.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.14.0.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -23,6 +23,7 @@ Genres.
 | Accounts, die dem eigenen Profil folgen: Name, Kennung, Adresse, Followerzahl | nur im Arbeitsspeicher | wie oben |
 | Stadt und Land aus den Profilen von Followern und Unterstützern, angezeigt nur als Summe ab 3 Personen | nur im Arbeitsspeicher | wie oben |
 | Gefundene Playlists: Titel, Kennung, Adresse, Zähler, Kennung des Accounts, dazu kurz deren Tracks | nur im Arbeitsspeicher | bis zum nächsten Suchlauf oder Neustart |
+| Accounts, die Tracks annehmen: Name, Kennung, Adresse, Followerzahl. Profiltext und Links werden nur beim Suchen nach Hinweisen gelesen und nicht aufgehoben | nur im Arbeitsspeicher | bis zum nächsten Suchlauf oder Neustart |
 | Eigene Tracks: Tags, Tag-Änderungen und tägliche Plays | lokal in Home Assistant | 208 Tage, Änderungen 180 Tage |
 | Kommentare: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
@@ -47,8 +48,8 @@ Aktion. Wer diese Antwort in eigenen Automationen oder Nachrichten verwendet, sp
 sie womöglich selbst.
 
 Die Auswertungsseite schickt diese Daten nur an den Browser angemeldeter Administratoren
-und speichert dort nur die Wahl von hellem oder dunklem Design. Eingaben im Upload-Planer werden nicht gespeichert. Ein Export entsteht nur per Klick. Namen von Unterstützern und
-Followern sind darin nur auf Wunsch enthalten, Titel gefundener Playlists immer. Für die
+und speichert dort nur die Wahl von hellem oder dunklem Design. Eingaben im Upload-Planer werden nicht gespeichert. Ein Export entsteht nur per Klick. Namen anderer Accounts
+sind darin nur auf Wunsch enthalten, Titel gefundener Playlists immer. Für die
 gespeicherte Datei, ihre Weitergabe und ihre Löschung ist verantwortlich, wer sie
 exportiert.
 

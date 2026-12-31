@@ -20,6 +20,7 @@ async def async_get_config_entry_diagnostics(
     found = supporters.data
     scene = entry.runtime_data.scene
     playlists = entry.runtime_data.playlists
+    submissions = entry.runtime_data.submissions
     return {
         "last_update_success": coordinator.last_update_success,
         "update_interval_hours": interval.total_seconds() / 3600 if interval else None,
@@ -34,6 +35,10 @@ async def async_get_config_entry_diagnostics(
         "playlists": {
             "last_update_success": playlists.last_update_success,
             "found": None if playlists.data is None else len(playlists.data),
+        },
+        "submissions": {
+            "last_update_success": submissions.last_update_success,
+            "found": None if submissions.data is None else len(submissions.data),
         },
         "supporters": {
             "last_update_success": supporters.last_update_success,

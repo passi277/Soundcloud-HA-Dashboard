@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .exceptions import ApiError
@@ -149,6 +149,33 @@ class Account:
             followers=_count(data.get("followers_count")),
             city=_text(data.get("city")),
             country=_text(data.get("country")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FoundAccount:
+    """An account that may take tracks. The text is only searched for hints."""
+
+    urn: str
+    username: str
+    permalink_url: str | None
+    followers: int | None
+    tracks: int | None
+    playlists: int | None
+    text: str = field(repr=False)
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> FoundAccount:
+        """Build an account from a user object."""
+        texts = (_text(data.get(key)) for key in ("description", "website_title"))
+        return cls(
+            urn=_required(data, "urn"),
+            username=_required(data, "username"),
+            permalink_url=_text(data.get("permalink_url")),
+            followers=_count(data.get("followers_count")),
+            tracks=_count(data.get("track_count")),
+            playlists=_count(data.get("playlist_count")),
+            text="\n".join(text for text in texts if text),
         )
 
 
