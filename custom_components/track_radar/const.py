@@ -42,6 +42,10 @@ EVENT_WEEKLY: Final = "weekly_review"
 MODEL_TRACK: Final = "Track"
 MODEL_SET: Final = "DJ set"
 
+CONF_YOUTUBE_KEY: Final = "youtube_key"
+CONF_YOUTUBE_CHANNELS: Final = "youtube_channels"
+CONF_YOUTUBE_REMOVE: Final = "youtube_remove"
+
 CONF_SCENE_TERMS: Final = "scene_terms"
 CONF_BPM_MIN: Final = "bpm_min"
 CONF_BPM_MAX: Final = "bpm_max"

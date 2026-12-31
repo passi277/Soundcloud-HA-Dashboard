@@ -510,6 +510,7 @@ async def async_page_data(
             "waiting": len(data.played.log.waiting),
             "people": len(data.played.log.people),
         },
+        "youtube": data.youtube.as_page() if data.youtube else None,
         "submissions": None
         if data.submissions.data is None
         else [account.as_row() for account in data.submissions.data],

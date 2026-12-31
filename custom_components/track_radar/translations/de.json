@@ -68,7 +68,10 @@
           "scene_terms": "Szene: Genre-Tags",
           "bpm_min": "Szene: BPM ab",
           "bpm_max": "Szene: BPM bis",
-          "scene_days": "Szene: Zeitraum"
+          "scene_days": "Szene: Zeitraum",
+          "youtube_key": "YouTube: API-Schlüssel",
+          "youtube_channels": "YouTube: Kanäle",
+          "youtube_remove": "YouTube: Schlüssel löschen"
         },
         "data_description": {
           "update_hours": "Wie oft die Zahlen abgerufen werden.",
@@ -81,12 +84,19 @@
           "scene_terms": "Welche Tags die Hauptauswertung beschreiben. Alle Genres, die du wählen kannst, werden immer auch einzeln ausgewertet. Leer lassen schaltet das Szene-Radar ab.",
           "bpm_min": "Auch Tracks mit halb so hoher Angabe zählen, weil Programme oft das halbe Tempo erkennen.",
           "bpm_max": "Tracks ohne BPM-Angabe zählen mit und werden getrennt ausgewiesen.",
-          "scene_days": "So weit zurück werden Uploads ausgewertet. Die letzten 14 Tage bleiben immer außen vor."
+          "scene_days": "So weit zurück werden Uploads ausgewertet. Die letzten 14 Tage bleiben immer außen vor.",
+          "youtube_key": "Schaltet die Suche auf YouTube ein. Wie du ihn kostenlos bekommst, steht in der README. Ein gespeicherter Schlüssel wird nicht angezeigt, leer lassen behält ihn.",
+          "youtube_channels": "Diese Kanäle werden jeden Tag geprüft, zum Beispiel @name oder die Adresse des Kanals. Weitere findet Track Radar über deine Genres.",
+          "youtube_remove": "Schaltet die Suche auf YouTube ab und löscht, was dafür gespeichert ist."
         }
       }
     },
     "error": {
-      "invalid_bpm_range": "Der kleinste BPM-Wert muss unter dem größten liegen."
+      "invalid_bpm_range": "Der kleinste BPM-Wert muss unter dem größten liegen.",
+      "invalid_channel": "Mindestens ein Eintrag ist kein YouTube-Kanal. Beispiel: @name",
+      "too_many_channels": "Höchstens 50 Kanäle sind möglich.",
+      "youtube_key_rejected": "YouTube hat den Schlüssel abgelehnt. Ist die „YouTube Data API v3“ im selben Projekt aktiviert?",
+      "youtube_unreachable": "YouTube ist nicht erreichbar. Bitte versuche es später erneut."
     }
   },
   "entity": {
@@ -504,6 +514,9 @@
     },
     "scene_disabled": {
       "message": "Das Szene-Radar ist abgeschaltet. Trage in den Einstellungen einen Genre-Tag ein."
+    },
+    "youtube_failed": {
+      "message": "YouTube konnte nicht abgefragt werden: {error}"
     }
   },
   "services": {

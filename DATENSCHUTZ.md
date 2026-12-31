@@ -28,6 +28,9 @@ Genres.
 | Geprüfte und vorgemerkte Sets sowie Accounts, deren Sets geprüft wurden: Kennung, Anzahl der Kommentare und Datum | lokal in Home Assistant | 90 Tage |
 | Sets, in denen eigene Tracks vorkommen: Kennung des Sets und des eigenen Tracks, Stelle und Art des Fundes | lokal in Home Assistant | bis das Set bei SoundCloud verschwindet oder die Integration entfernt wird |
 | Titel, Adresse, Zähler und Account dieser Sets | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
+| YouTube (nur mit eigenem Schlüssel): Titel, Beschreibung, Kanalname und Aufrufe von Videos sowie Kommentartext, nur um eigene Tracks darin zu finden. Wer kommentiert hat, wird nicht ausgewertet | nur im Arbeitsspeicher | während der Prüfung, bei Treffern Titel, Kanalname und Aufrufe bis zum nächsten Abruf oder Neustart |
+| YouTube: Kennung von Treffern (Video, Kommentar), eigener Track und Stelle | lokal in Home Assistant | solange YouTube sie bestätigt, sonst höchstens 29 Tage |
+| YouTube: Kennungen geprüfter Videos und Kanäle, Suchwörter, Datum, Zeitpunkte der Anfragen | lokal in Home Assistant | höchstens 29 Tage |
 | Eigene Tracks: Tags, Tag-Änderungen und tägliche Plays | lokal in Home Assistant | 208 Tage, Änderungen 180 Tage |
 | Kommentare unter eigenen Uploads: Kennung des Accounts und Position im Track, kein Text | nur im Arbeitsspeicher | bis zum nächsten Abruf oder Neustart |
 | Für den Alarm: Prüfwert der Kennung (HMAC-SHA256) und Datum, nur für Accounts über der Schwelle | lokal in Home Assistant | 90 Tage nach dem letzten Auftauchen (einstellbar) |
@@ -57,12 +60,16 @@ sind darin nur auf Wunsch enthalten, Titel gefundener Playlists immer. Für die
 gespeicherte Datei, ihre Weitergabe und ihre Löschung ist verantwortlich, wer sie
 exportiert.
 
-**Weitergabe:** keine. Die Integration ruft nur die API von SoundCloud auf.
+**Weitergabe:** keine. Die Integration ruft nur die API von SoundCloud auf und, wenn ein
+Schlüssel eingetragen ist, die YouTube API Services. Dorthin gehen der eigene Artistname,
+die Titel der eigenen Tracks und die eingetragenen Kanäle als Suchwörter. Es gelten die
+[Nutzungsbedingungen von YouTube](https://www.youtube.com/t/terms) und die
+[Datenschutzerklärung von Google](https://policies.google.com/privacy).
 Sicherungen von Home Assistant enthalten die gespeicherten Daten ebenfalls.
 
 **Keine KI:** Die Integration übergibt keine Inhalte an KI-Dienste. Wer Home Assistant
 selbst mit einem KI-Assistenten verbindet, sollte die Sensoren dort nicht freigeben.
 
 **Löschung:** Beim Entfernen der Integration werden Zugangsdaten, Token,
-gemerkte Accounts und Kennungen, der letzte Abruf der eigenen Uploads, die Zähler der Sets und Releases, der Stand für den Wochenrückblick, die gewählten Track-Arten und Genres, die Szene-Auswertung, der Tag-Verlauf und die geprüften Sets gelöscht.
+gemerkte Accounts und Kennungen, der letzte Abruf der eigenen Uploads, die Zähler der Sets und Releases, der Stand für den Wochenrückblick, die gewählten Track-Arten und Genres, die Szene-Auswertung, der Tag-Verlauf, die geprüften Sets und die Daten der YouTube-Suche gelöscht.
 Wer die API nicht mehr nutzt, löscht auch die aufgezeichneten Statistiken.

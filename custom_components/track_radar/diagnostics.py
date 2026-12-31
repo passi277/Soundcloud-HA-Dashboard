@@ -20,6 +20,7 @@ async def async_get_config_entry_diagnostics(
     found = supporters.data
     scene = entry.runtime_data.scene
     playlists = entry.runtime_data.playlists
+    youtube = entry.runtime_data.youtube
     played = entry.runtime_data.played
     submissions = entry.runtime_data.submissions
     return {
@@ -49,6 +50,19 @@ async def async_get_config_entry_diagnostics(
             "sets_waiting": len(played.log.waiting),
             "accounts_checked": len(played.log.people),
             "last_run": played.log.last_run,
+        },
+        "youtube": None
+        if youtube is None
+        else {
+            "last_update_success": youtube.last_update_success,
+            "problem": youtube.problem,
+            "found": None if youtube.data is None else len(youtube.data),
+            "channels_chosen": len(youtube.log.chosen),
+            "channels_missing": len(youtube.missing),
+            "channels_found": len(youtube.log.channels),
+            "videos": len(youtube.log.videos),
+            **youtube.used,
+            "last_run": youtube.log.last_run,
         },
         "supporters": {
             "last_update_success": supporters.last_update_success,

@@ -39,6 +39,33 @@ LOOKUP = 50
 SCENE, SUPPORTER = 0, 1
 
 
+async def async_read_each[T](
+    keys: list[str], fetch: Callable[[str], Awaitable[tuple[T, ...]]]
+) -> AsyncIterator[tuple[str, tuple[T, ...]]]:
+    """Fetch one after the other, nothing for what cannot be read.
+
+    Several failures in a row are an outage. Those are read again next time.
+    """
+    failed: list[str] = []
+    for key in keys:
+        try:
+            items = await fetch(key)
+        except AuthError, RateLimitedError:
+            raise
+        except NotFoundError:
+            # Whether a set still exists is checked with the titles.
+            items = ()
+        except ApiError:
+            failed.append(key)
+            if len(failed) == MAX_FAILURES:
+                raise
+            continue
+        for earlier in failed:
+            yield earlier, ()
+        failed.clear()
+        yield key, items
+
+
 class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
     """Look at a few sets every day. Names and texts are never stored."""
 
@@ -152,18 +179,18 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
         log.purge(today)
         if _left(log.last_search, SEARCH_INTERVAL, now) <= timedelta(0):
             longer = round(self._settings.max_minutes * 60_000)
-            async for _, uploads in self._async_read(
+            async for _, uploads in async_read_each(
                 self.matcher.searches[:MAX_SEARCHES],
                 lambda term: self._client.async_search_sets(term, longer),
             ):
                 self._inspect_all(uploads, SCENE)
             log.last_search = now.isoformat()
-        async for urn, uploads in self._async_read(
+        async for urn, uploads in async_read_each(
             self._people(), self._client.async_get_sets
         ):
             self._inspect_all(uploads, SUPPORTER)
             log.people[urn] = today.isoformat()
-        async for urn, comments in self._async_read(
+        async for urn, comments in async_read_each(
             log.next_sets(MAX_SETS), self._client.async_get_comment_texts
         ):
             for comment in comments:
@@ -177,32 +204,6 @@ class PlayedCoordinator(DataUpdateCoordinator[list[dict[str, Any]] | None]):
                 )
             log.done(urn, today)
         log.last_run = now.isoformat()
-
-    async def _async_read[T](
-        self, keys: list[str], fetch: Callable[[str], Awaitable[tuple[T, ...]]]
-    ) -> AsyncIterator[tuple[str, tuple[T, ...]]]:
-        """Fetch one after the other, nothing for what cannot be read.
-
-        Several failures in a row are an outage. Those are read again next time.
-        """
-        failed: list[str] = []
-        for key in keys:
-            try:
-                items = await fetch(key)
-            except AuthError, RateLimitedError:
-                raise
-            except NotFoundError:
-                # Whether a set still exists is checked with the titles.
-                items = ()
-            except ApiError:
-                failed.append(key)
-                if len(failed) == MAX_FAILURES:
-                    raise
-                continue
-            for earlier in failed:
-                yield earlier, ()
-            failed.clear()
-            yield key, items
 
     def _inspect_all(self, items: Iterable[FoundSet], priority: int) -> None:
         for item in items:

@@ -20,6 +20,7 @@ from custom_components.track_radar.played import (
     PlayedLog,
     artist_names,
 )
+from custom_components.track_radar.played_coordinator import async_read_each
 
 from .fakes import FakeResponse, account, comment, page, track
 from .test_init import TRACKS
@@ -50,8 +51,8 @@ def matcher():
 
 
 def test_names():
-    assert artist_names(TITLES, "Example Artist") == ["muster"]
-    assert artist_names(["Demo"], "Example Artist") == ["exampleartist"]
+    assert artist_names(TITLES, "Example Artist") == ["Muster"]
+    assert artist_names(["Demo"], "Example Artist") == ["Example Artist"]
 
 
 @pytest.mark.parametrize(
@@ -150,7 +151,7 @@ async def test_page_and_storage(hass, hass_storage, session, entry, played):
         "901": [{"id": ONE, "sure": True, "source": COMMENT, "at": 61}],
     }
     searched = [u.query["q"] for u, _ in session.gets if "q" in u.query]
-    assert "muster Nachtzug" in searched
+    assert "Muster Nachtzug" in searched
     stored = json.dumps(hass_storage[f"{DOMAIN}.{entry.entry_id}.played"])
     for private in ("Invented", "ID is", "Nachtzug", "https"):
         assert private not in stored
@@ -180,7 +181,7 @@ async def test_restart_reads_only_the_titles(hass, session, entry, freezer, play
     assert (session.count(uploads), session.count(comments)) == (1, 1)
 
 
-async def read(entry, bad):
+async def read(bad):
     """Read ten things, of which some fail."""
 
     async def fetch(key):
@@ -189,23 +190,19 @@ async def read(entry, bad):
         return (key,)
 
     keys = [str(number) for number in range(10)]
-    return [
-        (key, bool(items))
-        async for key, items in entry.runtime_data.played._async_read(keys, fetch)
-    ]
+    return [(key, bool(items)) async for key, items in async_read_each(keys, fetch)]
 
 
-async def test_an_outage_counts_nothing_as_read(hass, entry, played):
-    await setup(hass, entry)
-    assert await read(entry, {1, 2}) == [
+async def test_an_outage_counts_nothing_as_read():
+    assert await read({1, 2}) == [
         ("0", True),
         ("1", False),
         ("2", False),
         *((str(number), True) for number in range(3, 10)),
     ]
-    assert [key for key, _ in await read(entry, {8, 9})] == list("01234567")
+    assert [key for key, _ in await read({8, 9})] == list("01234567")
     with pytest.raises(ApiError):
-        await read(entry, set(range(3, 10)))
+        await read(set(range(3, 10)))
 
 
 async def test_a_limit_leaves_the_rest_alone(hass, session, entry, played):

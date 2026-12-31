@@ -17,6 +17,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -34,6 +35,7 @@ from .api import (
     RateLimitedError,
     TokenManager,
 )
+from .api.youtube import YouTubeClient, normalize_channel
 from .const import (
     CONF_BPM_MAX,
     CONF_BPM_MIN,
@@ -50,6 +52,9 @@ from .const import (
     CONF_SUPERFAN_TRACKS,
     CONF_UPDATE_HOURS,
     CONF_USER_URN,
+    CONF_YOUTUBE_CHANNELS,
+    CONF_YOUTUBE_KEY,
+    CONF_YOUTUBE_REMOVE,
     DEFAULT_BPM_MAX,
     DEFAULT_BPM_MIN,
     DEFAULT_EXCLUDED_WORDS,
@@ -105,9 +110,19 @@ OPTIONS_SCHEMA = probatio.Schema(
         probatio.Required(CONF_SCENE_DAYS, default=DEFAULT_SCENE_DAYS): _number(
             30, 730, "d"
         ),
+        probatio.Optional(CONF_YOUTUBE_KEY): _PASSWORD,
+        probatio.Optional(CONF_YOUTUBE_CHANNELS, default=[]): _TEXT_LIST,
     }
 )
 
+
+# Only offered when there is a key.
+REMOVE_SCHEMA = OPTIONS_SCHEMA.extend(
+    {probatio.Optional(CONF_YOUTUBE_REMOVE, default=False): BooleanSelector()}
+)
+# Google's own channel, to try a key with.
+MAX_YOUTUBE_CHANNELS = 50
+YOUTUBE_TEST_CHANNEL = "@GoogleDevelopers"
 
 DEFAULT_OPTIONS = {
     CONF_UPDATE_HOURS: DEFAULT_UPDATE_HOURS,
@@ -121,6 +136,7 @@ DEFAULT_OPTIONS = {
     CONF_BPM_MIN: DEFAULT_BPM_MIN,
     CONF_BPM_MAX: DEFAULT_BPM_MAX,
     CONF_SCENE_DAYS: DEFAULT_SCENE_DAYS,
+    CONF_YOUTUBE_CHANNELS: [],
 }
 
 
@@ -178,6 +194,21 @@ async def _async_fetch_profile(
         return None, {CONF_PROFILE_URL if profile_url else "base": "profile_not_found"}
     except ApiError:
         return None, {"base": "cannot_connect"}
+
+
+async def _async_check_youtube_key(hass: HomeAssistant, key: str) -> str | None:
+    """Try a key with one request. Return what is wrong, if anything."""
+    client = YouTubeClient(async_get_clientsession(hass), key)
+    try:
+        await client.async_get_channel(YOUTUBE_TEST_CHANNEL)
+    except AuthError:
+        return "youtube_key_rejected"
+    except NotFoundError, RateLimitedError:
+        # The key was accepted.
+        return None
+    except ApiError:
+        return "youtube_unreachable"
+    return None
 
 
 class TrackRadarConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -283,17 +314,47 @@ class TrackRadarOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Show the settings."""
         errors: dict[str, str] = {}
+        entry = self.config_entry
+        has_key = CONF_YOUTUBE_KEY in entry.data
         if user_input is not None:
-            if user_input[CONF_BPM_MIN] <= user_input[CONF_BPM_MAX]:
-                return self.async_create_entry(
-                    data={k: _clean_option(v) for k, v in user_input.items()}
-                )
-            errors[CONF_BPM_MAX] = "invalid_bpm_range"
+            # The key is kept with the other credentials and never shown again.
+            key = user_input.pop(CONF_YOUTUBE_KEY, "").strip()
+            remove = user_input.pop(CONF_YOUTUBE_REMOVE, False)
+            options = {k: _clean_option(v) for k, v in user_input.items()}
+            channels = [
+                normalize_channel(name) for name in options[CONF_YOUTUBE_CHANNELS]
+            ]
+            if options[CONF_BPM_MIN] > options[CONF_BPM_MAX]:
+                errors[CONF_BPM_MAX] = "invalid_bpm_range"
+            if None in channels:
+                errors[CONF_YOUTUBE_CHANNELS] = "invalid_channel"
+            elif len(channels) > MAX_YOUTUBE_CHANNELS:
+                errors[CONF_YOUTUBE_CHANNELS] = "too_many_channels"
+            if (
+                not errors
+                and key
+                and (problem := await _async_check_youtube_key(self.hass, key))
+            ):
+                errors[CONF_YOUTUBE_KEY] = problem
+            if not errors:
+                options[CONF_YOUTUBE_CHANNELS] = list(dict.fromkeys(channels))
+                data = dict(entry.data)
+                if key:
+                    data[CONF_YOUTUBE_KEY] = key
+                elif remove:
+                    data.pop(CONF_YOUTUBE_KEY, None)
+                if (
+                    self.hass.config_entries.async_update_entry(entry, data=data)
+                    and options == entry.options
+                ):
+                    # Only changed options cause a reload.
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_create_entry(data=options)
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                OPTIONS_SCHEMA,
-                user_input or {**DEFAULT_OPTIONS, **self.config_entry.options},
+                REMOVE_SCHEMA if has_key else OPTIONS_SCHEMA,
+                user_input or {**DEFAULT_OPTIONS, **entry.options},
             ),
             errors=errors,
         )

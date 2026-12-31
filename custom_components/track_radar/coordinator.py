@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from .submission_coordinator import SubmissionsCoordinator
     from .supporter_coordinator import SupportersCoordinator
     from .weekly import WeekLog
+    from .youtube_coordinator import YouTubeCoordinator
 
 # A track must be missing from this many complete lists in a row before the
 # integration asks whether it is gone.
@@ -66,6 +67,7 @@ class TrackRadarData:
     playlists: PlaylistsCoordinator
     submissions: SubmissionsCoordinator
     played: PlayedCoordinator
+    youtube: YouTubeCoordinator | None
     kinds: TrackKinds
     week: WeekLog
     week_store: Store[dict[str, Any]]

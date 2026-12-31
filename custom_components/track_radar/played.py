@@ -39,6 +39,10 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", plain)
 
 
+def _key(text: str) -> str:
+    return "".join(_words(text))
+
+
 def _places(words: list[str], wanted: str) -> list[int]:
     """Return where words that make up the wanted text start, however they are split."""
     found = []
@@ -63,15 +67,19 @@ def _editor(bracket: str) -> str:
 def artist_names(titles: Iterable[str], username: str) -> list[str]:
     """Return the names that several titles credit, or else the profile's name."""
     names: Counter[str] = Counter()
+    # A search needs the name as it is written.
+    written: dict[str, str] = {}
     for title in titles:
         if is_edit(title):
             found = {_editor(b) for b in _BRACKETS.findall(title) if is_edit(b)}
         else:
             head, dash, _ = _BRACKETS.sub("", title).partition(" - ")
             found = {head.strip()} if dash else set()
-        names.update({"".join(_words(name)) for name in found} - {""})
-    return [name for name, count in names.most_common() if count > 1] or [
-        "".join(_words(username))
+        keys = {_key(name): name for name in found if _key(name)}
+        names.update(keys.keys())
+        written = keys | written
+    return [written[key] for key, count in names.most_common() if count > 1] or [
+        username
     ]
 
 
@@ -82,6 +90,8 @@ class Mention:
     track: str | None
     sure: bool
     position_ms: int | None = None
+    # Where YouTube has it, to see later whether it is still there.
+    comment: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,12 +109,13 @@ class Matcher:
     def __init__(self, tracks: Iterable[Track], username: str) -> None:
         """Take the names and songs from the titles."""
         tracks = list(tracks)
-        self.names = artist_names((track.title for track in tracks), username)
+        self.written = artist_names((track.title for track in tracks), username)
+        self.names = [key for name in self.written if (key := _key(name))]
         self.songs: list[_Song] = []
         for track in tracks:
             head = _BRACKETS.sub("", track.title)
             title = _FEATURING.sub("", head.rpartition(" - ")[2]).strip()
-            key = "".join(_words(title))
+            key = _key(title)
             styles = find_styles(track.title) if is_edit(track.title) else {}
             if len(key) >= MIN_SONG:
                 self.songs.append(
@@ -114,8 +125,8 @@ class Matcher:
     @property
     def searches(self) -> list[str]:
         """Return what to search for."""
-        name = self.names[0]
-        return [*self.names[:3], *(f"{name} {song.title}" for song in self.songs)]
+        name = self.written[0]
+        return [*self.written[:3], *(f"{name} {song.title}" for song in self.songs)]
 
     def names_artist(self, text: str) -> bool:
         """Return whether a text names the artist."""
@@ -125,7 +136,7 @@ class Matcher:
     def find(self, text: str) -> list[Mention]:
         """Return the mentions of a text, line by line."""
         # Thousands of descriptions are read, and nearly all name nothing.
-        joined = "".join(_words(text))
+        joined = _key(text)
         if not any(name in joined for name in self.names) and not any(
             song.style and song.key in joined for song in self.songs
         ):
@@ -142,7 +153,7 @@ class Matcher:
             for place in _places(words, name)
         ]
         found: list[Mention] = []
-        clock = _clock(line)
+        clock = find_clock(line)
         for song in self.songs:
             if song.key not in joined or not (places := _places(words, song.key)):
                 continue
@@ -162,14 +173,56 @@ def _same_edit(line: str, style: str) -> bool:
     return not any(_editor(b) for b in _BRACKETS.findall(line) if is_edit(b))
 
 
-def _clock(line: str) -> int | None:
+def find_clock(line: str) -> int | None:
+    """Return the first time in a text."""
     if not (match := _CLOCK.search(line)):
         return None
     hours, minutes, seconds = (int(part or 0) for part in match.groups())
     return (hours * 3600 + minutes * 60 + seconds) * 1000
 
 
-class PlayedLog:
+class Hits:
+    """Remember which own tracks were found where."""
+
+    def __init__(self, state: Mapping[str, Any]) -> None:
+        """Load the state of an earlier run."""
+        self.hits: dict[str, list[dict[str, Any]]] = dict(state.get("hits", {}))
+
+    def add(
+        self,
+        urn: str,
+        mentions: Iterable[Mention],
+        source: str,
+        duration_ms: int | None = None,
+    ) -> bool:
+        """Keep the best mention of every track in a set."""
+        rows = {row["track"]: row for row in self.hits.get(urn, ())}
+        before = dict(rows)
+        for item in mentions:
+            position = item.position_ms
+            if duration_ms and position is not None and position > duration_ms:
+                position = None
+            row = {
+                "track": item.track,
+                "sure": item.sure,
+                "source": source,
+                "position": position,
+            }
+            if item.comment:
+                row["comment"] = item.comment
+            old = rows.get(item.track)
+            if old is None or _worth(row) > _worth(old):
+                rows[item.track] = row
+        if len(rows) > 1:
+            # Just the name adds nothing to a track.
+            rows.pop(None, None)
+        if rows == before:
+            return False
+        self.hits[urn] = list(rows.values())
+        return True
+
+
+class PlayedLog(Hits):
     """Remember what was looked at and what was found, by URN and date only."""
 
     def __init__(self, state: Mapping[str, Any] | None = None) -> None:
@@ -180,7 +233,7 @@ class PlayedLog:
         self.people: dict[str, str] = dict(state.get("people", {}))
         # Sets to read: how promising they are, their number of comments, since when.
         self.waiting: dict[str, list[Any]] = dict(state.get("waiting", {}))
-        self.hits: dict[str, list[dict[str, Any]]] = dict(state.get("hits", {}))
+        super().__init__(state)
         self.last_run: str | None = state.get("last_run")
         self.last_search: str | None = state.get("last_search")
 
@@ -216,37 +269,6 @@ class PlayedLog:
         new = item.urn not in self.waiting
         self.waiting[item.urn] = now
         return changed or new or now != before
-
-    def add(
-        self,
-        urn: str,
-        mentions: Iterable[Mention],
-        source: str,
-        duration_ms: int | None = None,
-    ) -> bool:
-        """Keep the best mention of every track in a set."""
-        rows = {row["track"]: row for row in self.hits.get(urn, ())}
-        before = dict(rows)
-        for item in mentions:
-            position = item.position_ms
-            if duration_ms and position is not None and position > duration_ms:
-                position = None
-            row = {
-                "track": item.track,
-                "sure": item.sure,
-                "source": source,
-                "position": position,
-            }
-            old = rows.get(item.track)
-            if old is None or _worth(row) > _worth(old):
-                rows[item.track] = row
-        if len(rows) > 1:
-            # Just the name adds nothing to a track.
-            rows.pop(None, None)
-        if rows == before:
-            return False
-        self.hits[urn] = list(rows.values())
-        return True
 
     def next_sets(self, limit: int) -> list[str]:
         """Return the most promising sets whose comments were not read."""

@@ -326,6 +326,23 @@ bekannt.
   Tracklist und ohne passenden Kommentar bleiben unsichtbar.
 - Gespeichert werden nur Kennungen, Datum und Fundstelle, keine Namen und Texte.
 
+### YouTube
+
+Mit einem kostenlosen API-Schlüssel sucht Track Radar einmal am Tag auch auf YouTube.
+Die Anleitung steht in [YOUTUBE.md](YOUTUBE.md).
+
+- Bei den eingetragenen Kanälen (höchstens 50) werden die Kommentare zu allen Videos nach
+  dem Artistnamen durchsucht und die Beschreibungen der letzten 500 Videos gelesen.
+- Dazu kommen jeden Tag eine Suche nach neuen Sets je Genre und einmal in der Woche die
+  Suche nach Name und Titeln. Kanäle mit passenden Sets werden gemerkt und ihre Kommentare
+  ebenfalls durchsucht, höchstens 200 Kanäle am Tag.
+- Kommentare unter anderen Kanälen lassen sich nicht durchsuchen, und YouTube liefert nur
+  einen Teil der Antworten auf einen Kommentar mit.
+- Die Stelle im Set stammt aus dem Kommentar oder aus der Frage, auf die er antwortet.
+- YouTube verlangt, gespeicherte Daten nach 30 Tagen zu löschen oder neu abzurufen. Track
+  Radar fragt Treffer jeden Tag neu ab. Sie bleiben also, solange es Video und Kommentar
+  gibt. Lassen sie sich 29 Tage lang nicht bestätigen, werden sie gelöscht.
+
 ## Einstellungen
 
 | Einstellung | Standard |

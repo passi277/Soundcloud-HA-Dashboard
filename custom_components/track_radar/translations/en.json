@@ -68,7 +68,10 @@
           "scene_terms": "Scene: genre tags",
           "bpm_min": "Scene: BPM from",
           "bpm_max": "Scene: BPM to",
-          "scene_days": "Scene: period"
+          "scene_days": "Scene: period",
+          "youtube_key": "YouTube: API key",
+          "youtube_channels": "YouTube: channels",
+          "youtube_remove": "YouTube: delete the key"
         },
         "data_description": {
           "update_hours": "How often the numbers are fetched.",
@@ -81,12 +84,19 @@
           "scene_terms": "Which tags the main evaluation is about. All genres you can choose are always evaluated on their own as well. Leave empty to turn off the scene radar.",
           "bpm_min": "Tracks with half this value count too, because software often detects half the tempo.",
           "bpm_max": "Tracks without a BPM value count and are reported separately.",
-          "scene_days": "How far back uploads are evaluated. The last 14 days are always left out."
+          "scene_days": "How far back uploads are evaluated. The last 14 days are always left out.",
+          "youtube_key": "Turns on the search on YouTube. The README explains how to get one for free. A stored key is not shown, leave this empty to keep it.",
+          "youtube_channels": "These channels are checked every day, for example @name or the address of the channel. Track Radar finds more through your genres.",
+          "youtube_remove": "Turns off the search on YouTube and deletes what is stored for it."
         }
       }
     },
     "error": {
-      "invalid_bpm_range": "The lowest BPM value must be below the highest."
+      "invalid_bpm_range": "The lowest BPM value must be below the highest.",
+      "invalid_channel": "At least one entry is not a YouTube channel. Example: @name",
+      "too_many_channels": "No more than 50 channels are possible.",
+      "youtube_key_rejected": "YouTube rejected the key. Is the “YouTube Data API v3” enabled in the same project?",
+      "youtube_unreachable": "YouTube cannot be reached. Please try again later."
     }
   },
   "entity": {
@@ -504,6 +514,9 @@
     },
     "scene_disabled": {
       "message": "The scene radar is turned off. Enter a genre tag in the settings."
+    },
+    "youtube_failed": {
+      "message": "YouTube could not be read: {error}"
     }
   },
   "services": {

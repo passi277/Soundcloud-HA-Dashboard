@@ -14,7 +14,15 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .api import LikesBudget, RadarClient, TokenManager
-from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, STORAGE_VERSION
+from .api.youtube import YouTubeClient
+from .const import (
+    CONF_CLIENT_ID,
+    CONF_CLIENT_SECRET,
+    CONF_YOUTUBE_CHANNELS,
+    CONF_YOUTUBE_KEY,
+    DOMAIN,
+    STORAGE_VERSION,
+)
 from .coordinator import CountersCoordinator, TrackRadarConfigEntry, TrackRadarData
 from .kinds import TrackKinds
 from .page import async_hide_panel, async_setup_page, async_show_panel
@@ -26,6 +34,7 @@ from .services import async_setup_services
 from .submission_coordinator import SubmissionsCoordinator
 from .supporter_coordinator import SupportersCoordinator
 from .weekly import WeekLog
+from .youtube_coordinator import YouTubeCoordinator
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 STORES = (
@@ -40,6 +49,7 @@ STORES = (
     "starts",
     "week",
     "played",
+    "youtube",
 )
 PLATFORMS = [Platform.EVENT, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -115,6 +125,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         await played_store.async_load(),
     )
     scene.inspect = played.async_inspect
+    youtube_store = _store(hass, entry.entry_id, "youtube")
+    youtube = None
+    if key := entry.data.get(CONF_YOUTUBE_KEY):
+        found = await youtube_store.async_load() or {}
+        youtube = YouTubeCoordinator(
+            hass,
+            entry,
+            YouTubeClient(
+                async_get_clientsession(hass),
+                key,
+                searches=found.get("searches", ()),
+                requests=found.get("requests", ()),
+            ),
+            counters,
+            played,
+            scene.settings,
+            youtube_store,
+            found,
+        )
+    else:
+        await youtube_store.async_remove()
     playlists = PlaylistsCoordinator(
         hass, entry, client, counters, scene.settings, scene.genre_settings
     )
@@ -131,6 +162,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
         playlists,
         submissions,
         played,
+        youtube,
         kinds,
         week,
         week_store,
@@ -141,7 +173,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     entry.async_on_unload(supporters.async_close)
     starts_store = _store(hass, entry.entry_id, "starts")
     guard = StartGuard(
-        starts_store, await starts_store.async_load(), dict(entry.options)
+        starts_store,
+        await starts_store.async_load(),
+        # Another channel is no reason to read everything at SoundCloud again.
+        {k: v for k, v in entry.options.items() if k != CONF_YOUTUBE_CHANNELS},
     )
 
     @callback
@@ -170,6 +205,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TrackRadarConfigEntry) -
     entry.async_on_unload(scene.async_add_listener(played.async_scene_read))
     # The sets of the supporters are looked at first.
     load("supporters", supporters, played)
+    if youtube:
+        entry.async_on_unload(youtube.async_add_listener(lambda: None))
+        # It knows itself what is due, and new channels should not wait.
+        entry.async_create_background_task(
+            hass, youtube.async_refresh(), "track_radar youtube"
+        )
     if scene.enabled:
         if scene.due:
             load("scene", scene)
