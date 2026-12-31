@@ -9,7 +9,13 @@ from custom_components.track_radar.const import DOMAIN
 from custom_components.track_radar.page import async_page_data
 from custom_components.track_radar.styles import find_styles, named_styles
 from custom_components.track_radar.supporters import best_supporters, merge
-from custom_components.track_radar.tag_advice import advise, plan_tags, style_choices
+from custom_components.track_radar.tag_advice import (
+    _names_song,
+    _without_repeats,
+    advise,
+    plan_tags,
+    style_choices,
+)
 from homeassistant.util import dt as dt_util
 
 from .fakes import USER, account, comment, page, track
@@ -245,3 +251,70 @@ async def test_people_on_the_page(hass, session, entry):
         "soundcloud:users:101",
         "soundcloud:users:102",
     }
+
+
+def edits_report():
+    """In this scene the edits also have the general tags."""
+    items = mixed()
+    for item in items:
+        if "Edit" in item["title"]:
+            item["tag_list"] += " " + quote(["Edit", "Remix"])
+    return report_for(items)
+
+
+def test_no_general_tag_that_repeats_another():
+    report = edits_report()
+    title = "Demo Artist - Invented (Schranz Edit)"
+    best = names(plan_tags(report, title=title, tags="Schranz, Schranz Edit"))
+    assert "Schranz Edit" in best
+    assert not {"Edit", "Remix", "Bootleg"} & set(best)
+    best = names(
+        plan_tags(report, title=title, tags="Schranz, Schranz Edit, Schranz Remix")
+    )
+    assert not {"Edit", "Remix"} & set(best)
+
+
+def test_repeats_make_room_for_the_next():
+    rows = [{"tag": tag} for tag in ("Remix", "Schranz Edits", "A", "edit", "B")]
+    more = [{"tag": "C"}, {"tag": "Bootleg"}]
+    picked = [row["tag"] for row in _without_repeats(rows + more)]
+    assert picked == ["Remix", "Schranz Edits", "A", "B", "C"]
+    # The own tags count too, even without a place among the best.
+    order = ("Schranz", "Song", "Artist", "Schranz Edit", "Remix", "Bootleg", "Z")
+    rows = [{"tag": tag} for tag in (*order, "Schranz Remix")]
+    own = ["Schranz", "Song", "Artist", "Schranz Edit", "Schranz Remix"]
+    picked = [row["tag"] for row in _without_repeats(rows, own)]
+    assert picked == ["Schranz", "Song", "Artist", "Schranz Edit", "Z"]
+    # Only words for an edit are general, a style stays.
+    rows = [{"tag": tag} for tag in ("Techno", "Hard Techno", "Remix", "Remixes")]
+    assert len(_without_repeats(rows)) == 3
+
+
+def test_general_tags_without_a_better_one():
+    best = names(plan_tags(edits_report(), title="Demo (Edit)", tags="Schranz"))
+    assert {"Edit", "Remix", "Bootleg", "Schranz Edit"} & set(best)
+
+
+def test_an_edit_keeps_the_song():
+    report = edits_report()
+    tags = "Schranz, Schranzedit, invented, demo artist, Schranz Edit, Schranz Remix"
+    title = "Demo Artist - Invented (Other Schranz Edit) [FREE DL]"
+    best = names(plan_tags(report, title=title, tags=tags))
+    assert best[0] == "Schranz"
+    assert {"invented", "demo artist"} < set(best)
+    assert not {"Edit", "Remix"} & set(best)
+    # In an original they only fill free places, and the brackets do not name the song.
+    original = names(plan_tags(report, title="Demo Artist - Invented", tags=tags))
+    assert "invented" not in original[:3]
+    assert "invented" in best[:3]
+    assert _names_song("#DemoArtist", title)
+    assert not _names_song("Other", title)
+    assert not _names_song("vent", title)
+    assert not _names_song("Techno", "Techno Song (Edit)")
+    # Many names leave room for the others.
+    many = "One, Two, Three, Four, Schranz"
+    best = names(
+        plan_tags(report, title="One Two Three Four (Schranz Edit)", tags=many)
+    )
+    assert len({"One", "Two", "Three", "Four"} & set(best)) == 3
+    assert "Schranz" in best

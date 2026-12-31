@@ -48,6 +48,9 @@ TITLE_STYLE = 10.0
 GENRE = 20.0
 # The scene knows little about a style it was not searched for, the artist does.
 OWN_FOREIGN = 5.0
+# People look for an edit by the song, which the scene can say nothing about.
+SONG = 7.0
+MAX_SONG_TAGS = 3
 # No single number may outweigh everything else.
 MAX_RATIO = 2.5
 MAX_LIFT = 2.0
@@ -56,6 +59,8 @@ TEMPO_SLACK = 2
 _EDIT_TAG = re.compile(
     r"(edit|remix|bootleg|rework|mash-?up)(s|es)?\b|\bflips?\b", re.IGNORECASE
 )
+# Says nothing about the style, so it adds nothing to a tag like "schranz edit".
+_BARE_EDIT_TAG = re.compile(r"(edit|remix|bootleg|rework|mashup|flip)(s|es)?")
 _ORIGINAL_TAG = re.compile(r"\boriginal\b", re.IGNORECASE)
 _SET_TAG = re.compile(
     r"\b((dj|live)[\s-]?)?sets?\b|\b(mixtape|podcast|dj[\s-]?mix)\b", re.IGNORECASE
@@ -201,6 +206,56 @@ def _known(
     return _merge(parts) if parts else _rows(report, kind)
 
 
+def _names_song(tag: str, title: str) -> bool:
+    """Return whether a tag is the artist or the song that the title names."""
+    if (
+        _EDIT_TAG.search(tag)
+        or _FREE_TAG.search(tag)
+        or find_styles(tag)
+        or find_genres(tag)
+    ):
+        return False
+    # The brackets name the artist and the style of the edit.
+    song = re.split(r"[(\[]", title, maxsplit=1)[0]
+    words = [plain(word) for word in re.findall(r"\w+", song)]
+    wanted = "".join(re.findall(r"\w+", plain(tag)))
+    return bool(wanted) and any(
+        "".join(words[start:end]) == wanted
+        for start in range(len(words))
+        for end in range(start + 1, len(words) + 1)
+    )
+
+
+def _without_repeats(
+    rows: list[dict[str, Any]], own: Iterable[str] = ()
+) -> list[dict[str, Any]]:
+    """Return the best tags without an "edit" that another tag makes needless.
+
+    The own tags count even if they are not among the best, so that a general tag
+    cannot push out "schranz edit". A new one must not even be another such word.
+    """
+    rows = list(rows)
+    mine = {plain(tag) for tag in own}
+    says_edit = any(
+        _EDIT_TAG.search(tag) and not _BARE_EDIT_TAG.fullmatch(plain(tag))
+        for tag in own
+    )
+    while True:
+        best = rows[:BEST_TAGS]
+        names = mine | {plain(row["tag"]) for row in best}
+        for row in best:
+            name = plain(row["tag"])
+            if not (bare := _BARE_EDIT_TAG.fullmatch(name)):
+                continue
+            if (says_edit and name not in mine) or any(
+                bare[1] in other and other != name for other in names
+            ):
+                rows.remove(row)
+                break
+        else:
+            return best
+
+
 def _suggest(
     track: Track,
     known: dict[str, dict[str, Any]],
@@ -279,6 +334,7 @@ def _suggest(
         tag = mistake["suggestion"]
         found.append((math.inf, entry(tag_key(tag), tag, "joined")))
     taken = {tag_key(row["tag"]) for _, row in found} | split
+    song_tags = 0
     for tag in track.tags:
         if (key := tag_key(tag)) in taken:
             continue
@@ -292,6 +348,14 @@ def _suggest(
             and (foreign or not runs_badly)
         ):
             found.append((TITLE_STYLE, entry(key, tag, "keep")))
+        elif (
+            what.kind == EDIT
+            and song_tags < MAX_SONG_TAGS
+            and _names_song(tag, track.title)
+        ):
+            song_tags += 1
+            reason = "keep" if key in known else "keep_unproven"
+            found.append((SONG, entry(key, tag, reason)))
         elif key not in known:
             if _may_stay(key, what):
                 sure = foreign and not other_style(key) and not _TEMPO_TAG.search(key)
@@ -357,7 +421,9 @@ def _suggest(
     best: dict[str, dict[str, Any]] = {}
     for _, row in sorted(found, key=lambda item: -item[0]):
         best.setdefault(plain(row["tag"]), row)
-    tags = list(best.values())[:BEST_TAGS]
+    needless = {row["tag"] for row in review}
+    own = [tag for tag in track.tags if tag not in needless and _may_stay(tag, what)]
+    tags = _without_repeats(list(best.values()), own)
     return {
         "track": track.title,
         "url": track.permalink_url,

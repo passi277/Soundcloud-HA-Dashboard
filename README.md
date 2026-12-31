@@ -202,6 +202,9 @@ außerdem etwa jedes zwanzigste nur durch Zufall auffällig aus.
   Gibt es weniger sinnvolle, bleibt die Liste kürzer (`enough: false`). Tags, die nicht
   stimmen können, fallen weg: „Edit“ bei einem Original, fremde BPM-Zahlen, alte Jahre,
   „Free Download“ ohne Hinweis darauf. Nimm trotzdem nur Tags, die wirklich passen.
+  „Edit“ oder „Remix“ allein fällt weg, wenn es schon in einem anderen Tag steckt. Hast du
+  schon ein genaueres wie „Schranz Edit“, kommt auch kein „Bootleg“ oder „Rework“ dazu. Bei Edits bleiben bis zu 3 deiner Tags mit Artist oder Song
+  erhalten, wenn sie vor der Klammer im Titel stehen.
 - **Tag-Fehler:** zwei benachbarte Einzel-Tags, die zusammen ein häufigeres Tag ergeben,
   zum Beispiel „Hard“ und „Techno“. „Hard Techno“ und „Hardtechno“ sind verschiedene Tags.
 
