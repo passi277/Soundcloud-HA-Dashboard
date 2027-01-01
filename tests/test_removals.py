@@ -50,6 +50,20 @@ def test_whoever_comes_back_is_not_missing(back):
     assert note(log, "ab", back).removals() == []
 
 
+def test_what_left_again_is_not_new():
+    log = note(note(PresenceLog(), "a", 0), "abc", 24)
+    assert {row.user_urn for row in log.additions()} == {"b", "c"}
+    for hours in (48, 72):
+        log = note(log, "ab", hours)
+        assert [row.user_urn for row in log.additions()] == ["b"]
+    (row,) = log.removals()
+    assert row.came == (NOW + timedelta(hours=24)).isoformat()
+    # It was there from the start, so nobody knows since when.
+    assert note(log, "b", 96).removals()[0].came is None
+    # Whoever comes back is there again.
+    assert {row.user_urn for row in note(log, "abc", 96).additions()} == {"b", "c"}
+
+
 def test_lists_are_separate_and_forgotten():
     log = note(PresenceLog(), "a", 0)
     log = note(log, "a", 0, "reposts")
@@ -132,6 +146,26 @@ async def test_page_shows_removals_and_sets(
     assert rows["comments"]["name"] == "Invented Account 1"
     assert rows["followers"]["track"] is None
     assert not rows["followers"]["gone"]
+
+    # A repost that only stayed for a moment.
+    stays = account(7, 50)
+    for body in (
+        page(stays),
+        page(stays, account(6, 7000)),
+        page(stays),
+        page(stays),
+    ):
+        session.routes[f"{base}:1/reposters"] = body
+        freezer.tick(timedelta(days=1))
+        await supporters.async_refresh()
+    data = await async_page_data(hass, entry)
+    added = [row["followers"] for row in data["added"] if row["kind"] == "reposts"]
+    assert 7000 not in added
+    (row,) = [row for row in data["removed"] if row["kind"] == "reposts"]
+    assert row["came"] < row["at"]
+    (move,) = [row for row in data["moves"] if row["came"]]
+    assert (move["added"], move["removed"]) == (0, 1)
+    assert move["came"] == row["came"][:10]
 
     # Names are never stored.
     stored = json.dumps(

@@ -6,7 +6,7 @@ Does not import Home Assistant. Stores IDs and dates, never names or texts.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -35,6 +35,8 @@ class Removal:
     position_ms: int | None
     at: str
     confirmed: bool
+    # Since when it was there, if that was noticed.
+    came: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,14 +171,14 @@ class PresenceLog:
         return found
 
     def additions(self) -> list[Addition]:
-        """Return everything that is new, newest first."""
+        """Return everything that is new and still there, newest first."""
+        gone = {_key(row) for row in self.removals()}
+        found = [
+            Addition(row["kind"], row["track"], row["user"], row["position"], row["at"])
+            for row in self._added
+        ]
         return sorted(
-            (
-                Addition(
-                    row["kind"], row["track"], row["user"], row["position"], row["at"]
-                )
-                for row in self._added
-            ),
+            (row for row in found if _key(row) not in gone),
             key=lambda row: row.at,
             reverse=True,
         )
@@ -201,4 +203,16 @@ class PresenceLog:
                 for missing, user, position in entries.values()
                 if missing
             ]
-        return sorted(found, key=lambda row: row.at, reverse=True)
+        came = {
+            (row["kind"], row["track"], row["user"], row["position"]): row["at"]
+            for row in self._added
+        }
+        return sorted(
+            (replace(row, came=came.get(_key(row))) for row in found),
+            key=lambda row: row.at,
+            reverse=True,
+        )
+
+
+def _key(row: Addition | Removal) -> tuple[str, str | None, str, int | None]:
+    return row.kind, row.track_urn, row.user_urn, row.position_ms

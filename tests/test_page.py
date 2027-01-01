@@ -10,11 +10,13 @@ import pytest
 from custom_components.track_radar import page as page_module
 from custom_components.track_radar.const import DOMAIN
 from custom_components.track_radar.page import async_page_data
+from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .fakes import CLIENT_SECRET, USER, account, page, track
 from .test_scene import scene, serve, setup
+from .test_youtube import options as change_options
 
 
 async def request(hass, hass_ws_client, token=None, **data):
@@ -74,6 +76,46 @@ async def test_only_for_administrators(
     await setup(hass, entry)
     answer = await request(hass, hass_ws_client, hass_read_only_access_token)
     assert answer["error"]["code"] == "unauthorized"
+
+
+async def test_shared_page_is_read_only(
+    hass, hass_ws_client, hass_read_only_access_token, session, entry
+):
+    await setup(hass, entry)
+    hass.config.components.add("frontend")
+    await change_options(hass, entry)
+    data = entry.runtime_data
+    for shared in (True, False):
+        await change_options(hass, entry, share_page=shared)
+        # A reload would interrupt the searches.
+        assert entry.runtime_data is data
+        panel = hass.data[DATA_PANELS][page_module.PANEL_PATH]
+        assert panel.require_admin is not shared
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        codes = {}
+        for kind, more in (
+            ("page", {}),
+            ("progress", {}),
+            ("done", {"key": "0" * 20}),
+            ("unsent", {"row": "x"}),
+            ("genres", {"track": "soundcloud:tracks:1", "genres": []}),
+            ("kind", {"track": "soundcloud:tracks:1", "kind": "edit"}),
+        ):
+            await client.send_json_auto_id({"type": f"{DOMAIN}/{kind}", **more})
+            answer = await client.receive_json()
+            codes[kind] = answer["success"] or answer["error"]["code"]
+            if kind == "page" and shared:
+                assert answer["result"]["can_edit"] is False
+        refused = "unauthorized"
+        assert codes == {
+            "page": shared or refused,
+            "progress": shared or refused,
+            "done": refused,
+            "unsent": refused,
+            "genres": refused,
+            "kind": refused,
+        }
+    assert (await request(hass, hass_ws_client))["result"]["can_edit"] is True
 
 
 async def test_before_anything_was_collected(hass, session, entry):

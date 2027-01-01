@@ -71,7 +71,8 @@
           "scene_days": "Szene: Zeitraum",
           "youtube_key": "YouTube: API-Schlüssel",
           "youtube_channels": "YouTube: Kanäle",
-          "youtube_remove": "YouTube: Schlüssel löschen"
+          "youtube_remove": "YouTube: Schlüssel löschen",
+          "share_page": "Seite für alle Benutzer"
         },
         "data_description": {
           "update_hours": "Wie oft die Zahlen abgerufen werden.",
@@ -87,7 +88,8 @@
           "scene_days": "So weit zurück werden Uploads ausgewertet. Die letzten 14 Tage bleiben immer außen vor.",
           "youtube_key": "Schaltet die Suche auf YouTube ein. Wie du ihn kostenlos bekommst, steht in der README. Ein gespeicherter Schlüssel wird nicht angezeigt, leer lassen behält ihn.",
           "youtube_channels": "Diese Kanäle werden jeden Tag geprüft, zum Beispiel @name oder die Adresse des Kanals. Weitere findet Track Radar über deine Genres.",
-          "youtube_remove": "Schaltet die Suche auf YouTube ab und löscht, was dafür gespeichert ist."
+          "youtube_remove": "Schaltet die Suche auf YouTube ab und löscht, was dafür gespeichert ist.",
+          "share_page": "Auch Benutzer ohne Administratorrechte sehen dann die Seite „Track Radar“ mit allen Daten, auch mit den Namen anderer Accounts. Ändern können sie dort nichts."
         }
       }
     },

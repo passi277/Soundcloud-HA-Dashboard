@@ -1,7 +1,9 @@
 """The evaluation page in the sidebar, and the data it shows.
 
 The files of the page hold no data. Everything it shows is sent over the
-connection of a logged-in administrator and is never written to disk.
+connection of a logged-in user and is never written to disk. Only administrators
+get it, unless the page is shared in the settings. Even then only they can change
+something.
 """
 
 from __future__ import annotations
@@ -15,13 +17,14 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, LOGGER
+from .const import CONF_SHARE_PAGE, DOMAIN, LOGGER
 from .counter_log import COUNTERS
 from .genres import BY_KEY, GENRES, base_genre, is_genre_tag
 from .outbox import CHECK_PERIOD, PLAYLIST, REPOST, effect
@@ -62,13 +65,16 @@ async def async_setup_page(hass: HomeAssistant) -> None:
 
 
 async def async_show_panel(hass: HomeAssistant) -> None:
-    """Add the page to the sidebar, once for all profiles."""
+    """Add the page to the sidebar for those who may see it, once for all profiles."""
     if "frontend" not in hass.config.components:
         return
     from homeassistant.components import frontend, panel_custom
 
-    if PANEL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
-        return
+    require_admin = not any(map(_is_shared, hass.config_entries.async_entries(DOMAIN)))
+    if panel := hass.data.get(frontend.DATA_PANELS, {}).get(PANEL_PATH):
+        if panel.require_admin is require_admin:
+            return
+        frontend.async_remove_panel(hass, PANEL_PATH)
     version = (await async_get_integration(hass, DOMAIN)).version
     try:
         await panel_custom.async_register_panel(
@@ -78,7 +84,7 @@ async def async_show_panel(hass: HomeAssistant) -> None:
             sidebar_title="Track Radar",
             sidebar_icon="mdi:radar",
             module_url=f"/{DOMAIN}/{version}/panel.js",
-            require_admin=True,
+            require_admin=require_admin,
         )
     except ValueError as err:
         # The sensors work without the page.
@@ -105,7 +111,23 @@ def _loaded(hass: HomeAssistant) -> list[TrackRadarConfigEntry]:
     ]
 
 
-@websocket_api.require_admin
+def _is_shared(entry: ConfigEntry) -> bool:
+    """Return whether everybody with an account may see the page."""
+    return entry.options.get(CONF_SHARE_PAGE, False)
+
+
+def _visible(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection
+) -> list[TrackRadarConfigEntry]:
+    """Return the profiles that a user may see."""
+    entries = _loaded(hass)
+    if connection.user.is_admin:
+        return entries
+    if not any(map(_is_shared, hass.config_entries.async_entries(DOMAIN))):
+        raise Unauthorized
+    return [entry for entry in entries if _is_shared(entry)]
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/page", vol.Optional("entry_id"): str}
 )
@@ -116,14 +138,13 @@ async def ws_page(
     msg: dict[str, Any],
 ) -> None:
     """Send everything the page shows."""
-    entries = _loaded(hass)
-    wanted = msg.get("entry_id")
-    entry = next((e for e in entries if wanted in (None, e.entry_id)), None)
-    if entry is None:
+    entries = _visible(hass, connection)
+    if (entry := _pick(entries, msg)) is None:
         connection.send_error(msg["id"], "not_loaded", "Track Radar is not loaded")
         return
     result = await async_page_data(hass, entry)
     result["profiles"] = [{"id": e.entry_id, "name": e.title} for e in entries]
+    result["can_edit"] = connection.user.is_admin
     connection.send_result(msg["id"], result)
 
 
@@ -144,7 +165,6 @@ def _progress(entry: TrackRadarConfigEntry) -> dict[str, Any]:
     return {name: describe(search) for name, search in searches.items() if search}
 
 
-@websocket_api.require_admin
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/progress", vol.Optional("entry_id"): str}
 )
@@ -155,18 +175,23 @@ def ws_progress(
     msg: dict[str, Any],
 ) -> None:
     """Send how far the searches are, for a page that waits for them."""
-    if (entry := _wanted(hass, msg)) is None:
+    if (entry := _pick(_visible(hass, connection), msg)) is None:
         connection.send_error(msg["id"], "not_loaded", "Track Radar is not loaded")
         return
     connection.send_result(msg["id"], _progress(entry))
 
 
-def _wanted(hass: HomeAssistant, msg: dict[str, Any]) -> TrackRadarConfigEntry | None:
+def _pick(
+    entries: list[TrackRadarConfigEntry], msg: dict[str, Any]
+) -> TrackRadarConfigEntry | None:
     wanted = msg.get("entry_id")
-    return next((e for e in _loaded(hass) if wanted in (None, e.entry_id)), None)
+    return next((e for e in entries if wanted in (None, e.entry_id)), None)
 
 
-@websocket_api.require_admin
+def _wanted(hass: HomeAssistant, msg: dict[str, Any]) -> TrackRadarConfigEntry | None:
+    return _pick(_loaded(hass), msg)
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/plan",
@@ -189,7 +214,7 @@ def ws_plan(
     msg: dict[str, Any],
 ) -> None:
     """Suggest the tags of a track before its upload. Nothing is stored."""
-    entry = _wanted(hass, msg)
+    entry = _pick(_visible(hass, connection), msg)
     if entry is None or not (report := entry.runtime_data.scene.data):
         connection.send_error(msg["id"], "not_loaded", "No scene data yet")
         return
@@ -584,30 +609,33 @@ def _movement(entry: TrackRadarConfigEntry) -> dict[str, Any]:
             "gone": bool(person and person.gone),
         }
 
-    def count(items: list[Any]) -> Counter[tuple[str, str, bool]]:
-        return Counter(
-            (
-                item.kind,
-                dt_util.as_local(datetime.fromisoformat(item.at)).date().isoformat(),
-                item.track_urn in sets,
-            )
-            for item in items
-        )
+    def local(value: str) -> str:
+        return dt_util.as_local(datetime.fromisoformat(value)).date().isoformat()
 
-    came, left = count(added), count([item for item in removed if item.confirmed])
+    # What came and left again is one row with both days. The page leaves it out
+    # when both are in the period it shows.
+    moves = Counter((r.kind, local(r.at), r.track_urn in sets, None) for r in added)
+    left = Counter(
+        (r.kind, local(r.at), r.track_urn in sets, local(r.came) if r.came else None)
+        for r in removed
+        if r.confirmed
+    )
     return {
         "added": [describe(item) for item in added[:MAX_NEW]],
-        "removed": [describe(r) | {"confirmed": r.confirmed} for r in removed],
+        "removed": [
+            describe(r) | {"confirmed": r.confirmed, "came": r.came} for r in removed
+        ],
         "removed_since": supporters.presence.since,
         "moves": [
             {
-                "kind": kind,
-                "day": day,
-                "set": is_set,
-                "added": came[kind, day, is_set],
-                "removed": left[kind, day, is_set],
+                "kind": key[0],
+                "day": key[1],
+                "set": key[2],
+                "came": key[3],
+                "added": moves[key],
+                "removed": left[key],
             }
-            for kind, day, is_set in sorted(came.keys() | left.keys())
+            for key in sorted(moves.keys() | left.keys(), key=str)
         ],
     }
 

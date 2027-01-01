@@ -1,6 +1,6 @@
 # Datenschutzerklärung (Entwurf)
 
-Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.17.0.
+Entwurf für die private Nutzung, keine Rechtsberatung. Stand: Version 0.17.1.
 
 **Verantwortlich** ist die Person, die diese Integration in ihrem Home Assistant
 betreibt.
@@ -60,8 +60,9 @@ Namen stehen in Attributen, die Home Assistant nicht aufzeichnet, und in der Ant
 Aktion. Wer diese Antwort in eigenen Automationen oder Nachrichten verwendet, speichert
 sie womöglich selbst.
 
-Die Auswertungsseite schickt diese Daten nur an den Browser angemeldeter Administratoren
-und speichert dort nur die Wahl von hellem oder dunklem Design. Eingaben im Upload-Planer werden nicht gespeichert. Ein Export entsteht nur per Klick. Namen anderer Accounts
+Die Auswertungsseite schickt diese Daten nur an den Browser angemeldeter Administratoren,
+mit der Einstellung „Seite für alle Benutzer“ auch an den aller anderen angemeldeten
+Benutzer, und speichert dort nur die Wahl von hellem oder dunklem Design. Eingaben im Upload-Planer werden nicht gespeichert. Ein Export entsteht nur per Klick. Namen anderer Accounts
 sind darin nur auf Wunsch enthalten, Titel gefundener Playlists immer. Für die
 gespeicherte Datei, ihre Weitergabe und ihre Löschung ist verantwortlich, wer sie
 exportiert.

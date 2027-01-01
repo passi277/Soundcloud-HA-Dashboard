@@ -50,6 +50,7 @@ from .const import (
     CONF_RETENTION_DAYS,
     CONF_SCENE_DAYS,
     CONF_SCENE_TERMS,
+    CONF_SHARE_PAGE,
     CONF_SUPERFAN_TRACKS,
     CONF_UPDATE_HOURS,
     CONF_USER_URN,
@@ -68,6 +69,7 @@ from .const import (
     DEFAULT_UPDATE_HOURS,
     DOMAIN,
 )
+from .page import async_show_panel
 from .youtube_coordinator import async_restart
 
 _PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
@@ -114,6 +116,7 @@ OPTIONS_SCHEMA = probatio.Schema(
         ),
         probatio.Optional(CONF_YOUTUBE_KEY): _PASSWORD,
         probatio.Optional(CONF_YOUTUBE_CHANNELS, default=[]): _TEXT_LIST,
+        probatio.Optional(CONF_SHARE_PAGE, default=False): BooleanSelector(),
     }
 )
 
@@ -139,11 +142,21 @@ DEFAULT_OPTIONS = {
     CONF_BPM_MAX: DEFAULT_BPM_MAX,
     CONF_SCENE_DAYS: DEFAULT_SCENE_DAYS,
     CONF_YOUTUBE_CHANNELS: [],
+    CONF_SHARE_PAGE: False,
 }
+# These take effect without a reload.
+LIVE_OPTIONS = {CONF_YOUTUBE_CHANNELS, CONF_SHARE_PAGE}
 
 
-def _clean_option(value: Any) -> int | list[str]:
+def _need_reload(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the settings that only take effect after a reload."""
+    return {key: value for key, value in options.items() if key not in LIVE_OPTIONS}
+
+
+def _clean_option(value: Any) -> bool | int | list[str]:
     """Return whole numbers and lists without blanks and duplicates."""
+    if isinstance(value, bool):
+        return value
     if isinstance(value, list):
         words = (word.strip() for word in value)
         return list(dict.fromkeys(word for word in words if word))
@@ -347,18 +360,22 @@ class TrackRadarOptionsFlow(OptionsFlowWithReload):
                     data.pop(CONF_YOUTUBE_KEY, None)
                 # A setting that was never saved has its default, a cleared one is
                 # missing in both.
-                others = options | {CONF_YOUTUBE_CHANNELS: []}
-                same = others in (
-                    {**entry.options, CONF_YOUTUBE_CHANNELS: []},
-                    {**DEFAULT_OPTIONS, **entry.options, CONF_YOUTUBE_CHANNELS: []},
+                same = _need_reload(options) in (
+                    _need_reload(entry.options),
+                    _need_reload({**DEFAULT_OPTIONS, **entry.options}),
                 )
                 if entry.state is ConfigEntryState.LOADED and same:
-                    # Only YouTube changed. A reload would interrupt the searches
-                    # at SoundCloud, and they may only start once an hour.
-                    if self.hass.config_entries.async_update_entry(
+                    # A reload would interrupt the searches at SoundCloud, and they
+                    # may only start once an hour.
+                    youtube = data != entry.data or options[
+                        CONF_YOUTUBE_CHANNELS
+                    ] != entry.options.get(CONF_YOUTUBE_CHANNELS, [])
+                    self.hass.config_entries.async_update_entry(
                         entry, data=data, options=options
-                    ):
+                    )
+                    if youtube:
                         await async_restart(self.hass, entry)
+                    await async_show_panel(self.hass)
                 else:
                     self.hass.config_entries.async_update_entry(entry, data=data)
                 return self.async_create_entry(data=options)

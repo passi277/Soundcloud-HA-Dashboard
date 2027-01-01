@@ -29,8 +29,9 @@ Nach der Einrichtung steht „Track Radar“ in der Seitenleiste von Home Assist
 (`/track-radar`): Überblick, Tracks, Sets, Tags, Szene und Reichweite mit allen Daten statt nur
 den ersten 25 Zeilen der Sensoren.
 
-- Nur Administratoren sehen den Eintrag und die Daten. Die Dateien der Seite enthalten
-  selbst keine Daten.
+- Nur Administratoren sehen den Eintrag und die Daten. Mit „Seite für alle Benutzer“ in
+  den Einstellungen sehen ihn auch alle anderen Benutzer, können auf der Seite aber nichts
+  ändern. Die Dateien der Seite enthalten selbst keine Daten.
 - Der Verlauf kommt aus der Langzeitstatistik der Zähler. Deaktivierte Zähler haben keinen
   Verlauf.
 - **Sets** sind alle Uploads, die wegen Länge oder Titel nicht als Track zählen. Sie

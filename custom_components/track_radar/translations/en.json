@@ -71,7 +71,8 @@
           "scene_days": "Scene: period",
           "youtube_key": "YouTube: API key",
           "youtube_channels": "YouTube: channels",
-          "youtube_remove": "YouTube: delete the key"
+          "youtube_remove": "YouTube: delete the key",
+          "share_page": "Page for all users"
         },
         "data_description": {
           "update_hours": "How often the numbers are fetched.",
@@ -87,7 +88,8 @@
           "scene_days": "How far back uploads are evaluated. The last 14 days are always left out.",
           "youtube_key": "Turns on the search on YouTube. The README explains how to get one for free. A stored key is not shown, leave this empty to keep it.",
           "youtube_channels": "These channels are checked every day, for example @name or the address of the channel. Track Radar finds more through your genres.",
-          "youtube_remove": "Turns off the search on YouTube and deletes what is stored for it."
+          "youtube_remove": "Turns off the search on YouTube and deletes what is stored for it.",
+          "share_page": "Users who are not administrators can then see the “Track Radar” page with all data, including the names of other accounts. They cannot change anything there."
         }
       }
     },

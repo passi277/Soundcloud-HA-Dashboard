@@ -48,6 +48,7 @@ CONF_YOUTUBE_KEY: Final = "youtube_key"
 CONF_YOUTUBE_CHANNELS: Final = "youtube_channels"
 CONF_YOUTUBE_REMOVE: Final = "youtube_remove"
 
+CONF_SHARE_PAGE: Final = "share_page"
 CONF_SCENE_TERMS: Final = "scene_terms"
 CONF_BPM_MIN: Final = "bpm_min"
 CONF_BPM_MAX: Final = "bpm_max"
